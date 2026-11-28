@@ -1,6 +1,6 @@
 # Postman · Técnicos de campo
 
-La colección cubre las rutas reales que implementa `backend/src/server.ts`: `GET /health`, `POST /auth/login`, `GET /ordenes`, `GET/PATCH /ordenes/:id` y `POST /sync`. No incluye un dominio o endpoint inventado.
+La colección cubre rutas reales de `backend/src/server.ts`: `GET /health`, `POST /auth/login`, `GET/POST /ordenes`, `GET/PATCH /ordenes/:id`, `GET /tecnicos` y `POST /sync`. Comprueba además autenticación ausente (`401`), autorización de técnico (`403`), creación y asignación, transiciones válidas e inválidas, firma requerida, cancelación y atomicidad de sincronización. No incluye un dominio o endpoint inventado.
 
 ## Importar
 
@@ -10,7 +10,16 @@ La colección cubre las rutas reales que implementa `backend/src/server.ts`: `GE
 4. Escribe `email` y `password` en las variables locales/secretas del entorno. No guardes valores reales en los archivos JSON ni exportes el entorno con credenciales.
 5. Ejecuta **Iniciar sesión y guardar token local**. El script guarda `session.access_token` en `accessToken` en el entorno local.
 6. Configura los UUID de los trabajos de prueba indicados abajo. Usa solo una instancia de desarrollo o demo autorizada.
-7. Ejecuta las solicitudes en orden dentro de cada grupo. Las pruebas leen el estado antes y después; un HTTP `409` aislado no se considera suficiente.
+7. Para las solicitudes nuevas de creación/asignación, define también `clienteIdDemo` y `tecnicoIdDemo` con UUID de un cliente y técnico de prueba existentes; para la comprobación de permisos, define `tecnicoEmailDemo` y `tecnicoPasswordDemo` con la cuenta de un técnico de prueba. No guardes contraseñas reales en un entorno exportado.
+8. Ejecuta las solicitudes en orden dentro de cada grupo. Las pruebas leen el estado antes y después; un HTTP `409` aislado no se considera suficiente.
+
+En Postman, completa la columna **Current value** (valor actual), no solo **Initial value**, y guarda el entorno. `email` debe tener formato de correo y `password` debe tener entre 6 y 128 caracteres; no escribas literalmente `{{email}}` o `{{password}}` en las variables. Ejecuta primero **1. Conectividad y autenticación**: el inicio de sesión debe devolver `200` antes de correr las rutas protegidas. Un `400` indica que el cuerpo no pasó la validación; un `401` indica que no se envió un token válido o que las credenciales fueron rechazadas.
+
+## Crear y asignar un trabajo
+
+El grupo **6. Crear y asignar trabajo de prueba** hace `POST /ordenes` con el cliente y técnico de prueba. El cuerpo intenta enviar `estado: COMPLETADO`; la ruta real fuerza `ASIGNADO`. La colección comprueba que el backend devuelve el trabajo asignado y lo vuelve a leer con `GET /ordenes/:id` para confirmar persistencia. Cada ejecución crea una fila nueva y la deja en `ASIGNADO`; úsalo solo en Supabase de pruebas. El ID se guarda en `ordenIdCreadaDemo`.
+
+El grupo **7. Autenticación y permisos** comprueba `401` sin token en rutas protegidas y `403` cuando un técnico autenticado intenta listar técnicos. La cuenta de técnico se usa al final para no reemplazar el token del administrador antes de los demás grupos.
 
 ## Datos de prueba controlados
 
@@ -48,18 +57,38 @@ Asigna los resultados del SELECT a `ordenIdInvalid`, `ordenIdSinFirma`, `ordenId
 - Cancelar requiere motivo y deja el estado terminal `CANCELADO`.
 - `/sync` rechaza un lote que contiene un salto inválido. Las dos lecturas posteriores demuestran que la operación válida que venía primero tampoco se aplicó.
 - Una operación válida de `/sync` persiste `EN_CAMINO`. Reenviar el mismo estado es idempotente.
+- `POST /ordenes` crea y asigna el trabajo de prueba, fuerza el estado inicial `ASIGNADO` aunque el cliente envíe `COMPLETADO`, y la lectura confirma el registro persistido.
+- Las rutas protegidas responden `401` sin sesión y `/tecnicos` responde `403` a una sesión de técnico.
 
 La colección no puede acreditar por sí sola que la migración `006_sync_atomico_y_cancelacion.sql` esté instalada ni que el backend apunte al proyecto correcto. Antes de ejecutar `POST /sync` en una demo, el backend y Supabase de pruebas deben incluir esa migración. Las solicitudes modifican únicamente las órdenes de prueba que se indiquen en el entorno, pero el fixture de cancelación y las transiciones válidas son cambios persistentes.
 
 ## Ejecución automatizada
 
-Si Newman está instalado:
+Para ejecutar solo la comprobación local segura (sin sesión, fixtures, escrituras ni acceso a Supabase), con el backend iniciado en `http://localhost:3000`:
 
 ```powershell
-npx newman run postman/TecnicosCampo.postman_collection.json `
+npx --yes newman@6 run postman/TecnicosCampo.postman_collection.json `
+  --environment postman/TecnicosCampo.local.postman_environment.json `
+  --folder "0. Smoke local sin datos ni sesión"
+```
+
+Para ejecutar la colección completa, configura antes credenciales y UUID de prueba en el entorno local y confirma que `baseUrl` apunta al backend de demo:
+
+```powershell
+npx --yes newman@6 run postman/TecnicosCampo.postman_collection.json `
   --environment postman/TecnicosCampo.local.postman_environment.json
 ```
 
-El entorno versionado no trae credenciales ni UUID. Newman solo es ejecutable después de crear un entorno privado con las variables reales y disponer de acceso a la demo. No se ha ejecutado la colección contra Supabase desde esta auditoría.
+El entorno versionado no trae credenciales ni UUID. La colección completa modifica y crea fixtures, por lo que debe ejecutarse únicamente en Supabase de pruebas. No guardes ni exportes secretos reales.
 
 La API exige que la evidencia sincronizada sea un SVG con un trazo que tenga inicio y movimiento; la UI obtiene esos puntos de eventos táctiles. El contrato actual no incluye atestación criptográfica del dispositivo: una petición HTTP fabricada podría imitar el formato. Postman demuestra el rechazo cuando falta evidencia, y la captura táctil real se debe verificar en teléfono.
+
+## Entorno privado para Newman
+
+Para que Newman use los valores que configures sin ponerlos en un archivo versionado, completa `postman/TecnicosCampo.private.postman_environment.json`. Ese archivo está ignorado por Git. Rellena ahí `baseUrl`, `email`, `password`, las credenciales del técnico y los UUID de prueba. Después ejecuta:
+
+```powershell
+npx --yes newman@6 run postman/TecnicosCampo.postman_collection.json --environment postman/TecnicosCampo.private.postman_environment.json
+```
+
+No compartas ni agregues ese archivo a Git: el formato JSON guarda sus valores como texto local.

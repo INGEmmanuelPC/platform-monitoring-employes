@@ -1,4 +1,4 @@
-# 0011 - Cómo avanza el eje del reporte sin IA
+# 0012 - Cómo avanza el eje del reporte sin IA
 
 - **Estado:** aceptada
 - **Fecha:** 2026-11-22

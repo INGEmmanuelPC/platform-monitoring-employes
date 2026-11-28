@@ -10,10 +10,12 @@ cuando la conectividad es intermitente.
 - Persistencia segura de la sesión con `expo-secure-store`.
 - Rutas protegidas para el tecnico mediante Expo Router.
 - SQLite local como fuente de lectura para el trabajo de campo.
-- Refresco de trabajos desde Supabase cuando hay conectividad.
+- Refresco de trabajos desde la API HTTP cuando hay conectividad.
 - Registro local de llegada con hora y cola de sincronizacion.
 - Captura local de evidencias fotográficas antes y después, con subida diferida.
 - Notas de servicio y captura de firmas como documentos SVG en SQLite.
+- Avisos push de asignación/cambios de estado, con navegación a Hoy o al detalle
+  (requiere build nativo y configuración de Expo/Firebase/Supabase).
 - CRUD autenticado de técnicos, clientes y órdenes de trabajo.
 - Políticas RLS para proteger perfiles, trabajos, clientes y evidencias.
 
@@ -71,10 +73,10 @@ lista de requisitos. `postcss.config.mjs` es la única pieza adicional que v5
 sí necesita y v4 no: conecta Tailwind v4 con PostCSS.
 
 **No degradar a NativeWind v4 para que los cuatro archivos "clásicos"
-existan.** v5 ya está instalado, verificado en dispositivo físico y en el
-bundle de Android — bajar de versión sería cambiar código que funciona por
-código que no se ha probado, solo para calzar con una lista pensada para la
-versión anterior.
+existan.** v5 ya está instalado y el bundle de Android se exporta correctamente.
+La validación de interfaz en dispositivo físico debe comprobarse por separado;
+bajar de versión solo para calzar con una lista pensada para la versión
+anterior cambiaría la configuración existente.
 
 ## Requisitos
 
@@ -85,14 +87,15 @@ versión anterior.
 
 ## Instalacion
 
-```bash
-npm install
+```powershell
+npm ci
 ```
 
 ## Estilos
 
-NativeWind v5 usa Tailwind CSS v4 con configuración basada en CSS. Las rutas
-que contienen clases están declaradas en `tailwind.config.js` y en `global.css`.
+NativeWind v5 usa Tailwind CSS v4 con configuración basada en CSS. Los estilos
+globales se configuran en `global.css` y el plugin de Metro aplica NativeWind;
+no se necesita la configuración de contenido heredada de NativeWind v4.
 `babel.config.js` conserva el preset estándar de Expo; NativeWind v5 aplica la
 transformación de `className` desde `metro.config.js`, por lo que no se debe
 agregar el preset heredado `nativewind/babel`.
@@ -101,14 +104,11 @@ agregar el preset heredado `nativewind/babel`.
 
 1. Crea un proyecto en Supabase.
 2. En **Authentication > Providers > Email**, habilita el proveedor Email.
-3. Abre **SQL Editor** y ejecuta todo el archivo
-  `docs/supabase/001_schema_inicial.sql`.
-4. Ejecuta `docs/supabase/002_crud_backend.sql` para habilitar los tres CRUD,
-  las relaciones de clientes y el bucket privado de evidencias.
-5. Si el proyecto ya tenía el esquema anterior, ejecuta
-  `docs/supabase/004_estado_cancelado.sql` para permitir `CANCELADO`.
-6. Configura la confirmacion de correo segun el entorno.
-7. Crea un usuario desde la aplicacion o desde **Authentication > Users**.
+3. En **SQL Editor**, aplica las migraciones y condiciones para base nueva o
+   existente según [`docs/supabase/README.md`](docs/supabase/README.md). Esa guía
+   es la fuente de verdad del orden completo.
+4. Configura la confirmacion de correo segun el entorno.
+5. Crea un usuario desde la aplicacion o desde **Authentication > Users**.
 
 El esquema crea las tablas `profiles`, `trabajos`, `evidencias` y `clientes`,
 relacionadas con `auth.users`. También crea triggers, índices, un bucket privado
@@ -201,11 +201,14 @@ Opciones de prueba:
 Despues de cambiar `.env.local`, reinicia Expo para que las variables se
 carguen nuevamente.
 
-## Backend HTTP
+## Backend HTTP y Supabase
 
-El movil ya no llama directamente a Supabase para autenticarse ni para los
-CRUD. El backend valida el token Bearer y usa Supabase como proveedor de Auth,
-PostgreSQL y Storage.
+El móvil envía inicio/registro de sesión y las operaciones de negocio al backend
+HTTP. Supabase JS conserva/restaura la sesión local; además, la app lee el perfil
+propio para conocer el rol bajo RLS (también lo consulta la tarea de sincronía
+en segundo plano). El CRUD, la lectura de órdenes y la cola de sincronización
+usan la API Express, que valida el Bearer y crea un cliente Supabase con el
+token de la persona.
 
 ```powershell
 cd ..\backend
@@ -230,8 +233,8 @@ CORS_ORIGIN=*
 | `PORT` | Puerto del servidor Express; por defecto `3000`. |
 | `SUPABASE_URL` | URL del proyecto de Supabase. |
 | `SUPABASE_ANON_KEY` | Clave pública usada para validar sesiones y aplicar RLS. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Clave secreta usada solo por el backend para invitar y desactivar técnicos. |
-| `CORS_ORIGIN` | Origen permitido para CORS; `*` sirve para desarrollo. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Clave secreta usada por el backend para Auth administrativo y tokens push. |
+| `CORS_ORIGIN` | Origen permitido para CORS; `*` solo para desarrollo. Restringir en producción. |
 
 Obtén `SUPABASE_URL`, `SUPABASE_ANON_KEY` y `SUPABASE_SERVICE_ROLE_KEY` en
 **Supabase > Project Settings > API**. La clave `SUPABASE_SERVICE_ROLE_KEY`
@@ -286,8 +289,46 @@ Un fallo de red no bloquea esas acciones locales ni oculta la copia leída de
 SQLite. La cola se envía por lotes atómicos y una respuesta de conflicto conserva
 las operaciones pendientes y marca el trabajo `CONFLICTO`. Las fotografías se
 suben con una ruta estable para que un reintento no cree otro objeto remoto.
-Sigue pendiente probar el modo avión y la recuperación de conexión en un
-dispositivo físico.
+
+Además, la cola se reintenta automáticamente al iniciar sesión cuando el perfil
+está disponible, al recuperar la conexión, al volver la app a primer plano y
+cada 30 segundos mientras haya operaciones pendientes. Si falla, los intentos
+periódicos aplican una espera creciente de hasta cinco minutos; los eventos de
+conexión e inicio/retorno a la app pueden reintentarlo antes. Una tarea del
+sistema operativo sirve como respaldo en segundo plano: su intervalo mínimo es
+de 15 minutos, depende del sistema y requiere un APK o development build (no
+funciona en Expo Go ni en web). La validación en modo avión y la recuperación de
+conexión en un dispositivo físico siguen pendientes.
+
+## Notificaciones push
+
+Las notificaciones remotas se envían desde el backend con Expo Push. Al iniciar
+sesión, la app crea el canal Android, solicita el permiso del sistema y registra
+el token en `push_tokens` mediante `PUT /auth/token-push`. La tabla tiene RLS
+activo y no concede acceso a los clientes; el servidor la gestiona con
+`SUPABASE_SERVICE_ROLE_KEY`. Al cerrar sesión, la app intenta borrar el token.
+Si el sistema rechaza permisos, no se registra el token y el resto de la app
+continúa disponible.
+
+El backend envía un aviso al técnico cuando el administrador crea una orden
+asignada o cambia su estado, y avisa a los administradores cuando un técnico
+completa un trabajo. Los pasos intermedios del técnico no generan avisos. Un
+aviso por una asignación abre Hoy para que la app descargue la orden; los demás
+tipos abren el detalle del trabajo. La respuesta a una notificación recibida
+con la app cerrada se retiene hasta que haya sesión.
+
+Límites actuales: cada asignación genera su propio aviso (no se agrupan ni se
+informa un contador de nuevas órdenes); los conflictos de sincronización
+`CONFLICTO` no generan notificación; no se programan notificaciones locales que
+haya que actualizar o cancelar. Antes de pedir el permiso del sistema tampoco
+se muestra una explicación propia dentro de la app. El backend elimina tokens
+que Expo informa como `DeviceNotRegistered`.
+
+El push remoto no funciona en Expo Go para Android ni en web; requiere un build
+nativo. Antes de distribuirlo, confirma la URL HTTPS del backend y las
+credenciales FCM/EAS con las personas responsables de esos servicios. El código
+y las pruebas unitarias no demuestran entrega real: siguen pendientes pruebas
+en primer plano, segundo plano y apertura en frío en un teléfono configurado.
 
 ## Validación y pruebas
 
@@ -299,6 +340,7 @@ npm test
 npx expo export --platform android
 
 # Ejecutar desde backend/ en otra terminal
+npm test
 npm run typecheck
 ```
 
@@ -326,7 +368,7 @@ mobile/
     providers/        Proveedores globales de la app
     constants/        Estados y etiquetas del dominio
     hooks/            Hooks transversales (use-color-scheme, etc.)
-    api/              Cliente Supabase y servicio de autenticacion
+    api/              Cliente HTTP y cliente Supabase para sesión/perfil
     data/             SQLite, repositorios y datos locales
     session/          Sesion y proteccion de rutas
   docs/               ADRs y recursos Supabase
@@ -343,16 +385,17 @@ Expo Mobile
   |                            |
   |                            `--> Supabase Auth, PostgreSQL, Storage
   |-- SQLite local ------> Cola de sincronizacion -> Backend
+  |-- Supabase JS -------> Sesion local y lectura del perfil propio (RLS)
   `-- RouteGuard --------> Rutas protegidas del tecnico
 ```
 
-La app solo usa Supabase directamente para conservar/restaurar la sesión local
-con el token recibido por el backend. Las operaciones de negocio pasan por la
-API HTTP.
+El móvil usa Supabase JS para conservar la sesión y leer el perfil propio. El
+resto de las operaciones de negocio pasan por la API HTTP.
 
-## Estado del proyecto
+## Capacidades implementadas en código
 
-Implementado y validado por compilación/arranque:
+La lista describe código presente; no implica que la integración con una base o
+un dispositivo real haya sido verificada:
 
 - Autenticacion mediante backend HTTP y Supabase Auth.
 - Proteccion y restauracion de sesion.
@@ -377,9 +420,14 @@ Implementado y validado por compilación/arranque:
   screen e ícono monocromático de Android. Detalle en `ESTILOS.md` y
   `docs/adr/0005-identidad-marca-tipografia.md`.
 
-Pendiente de validación manual con Supabase y dispositivo:
+Pendiente de implementación o validación manual:
 
-- Grabación de audio y transcripción.
+- Grabación de audio real; hoy el paso de dictado guarda una nota escrita.
+- Rastreo GPS: existe consentimiento de ubicación, pero no el seguimiento ni la
+  persistencia de recorridos.
 - Validación manual de la captura de firma SVG en dispositivo y de su envío al
   backend.
-- Pruebas automatizadas de transiciones y RLS.
+- Pruebas de integración de rutas HTTP y validación de políticas RLS en un
+  proyecto Supabase de pruebas.
+- Prueba end-to-end de notificaciones push y de sincronización offline en
+  dispositivos reales.

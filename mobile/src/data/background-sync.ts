@@ -8,7 +8,7 @@ import { NOMBRE_BASE_DATOS } from "./database";
 import { sincronizarCola } from "./sync-runner";
 import { getPendingSync } from "./trabajos";
 
-// Tarea de segundo plano (ADR 0012). Es un RESPALDO de la sincronización en
+// Tarea de segundo plano (ADR 0013). Es un RESPALDO de la sincronización en
 // primer plano, no su base: el sistema decide cuándo corre (mínimo cada 15 min,
 // y en iOS suele ignorar intervalos cortos). Solo funciona en un APK o
 // development build; en Expo Go se desactiva, igual que el push.

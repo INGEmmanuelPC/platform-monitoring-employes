@@ -621,14 +621,13 @@ app.use((error: unknown, _request: Request, response: Response, _next: NextFunct
   const candidate = error as {
     message?: unknown;
     code?: unknown;
-    details?: unknown;
     name?: unknown;
     status?: unknown;
   };
   const rawMessage = typeof candidate.message === "string" ? candidate.message : "Error interno del servidor.";
   const code = typeof candidate.code === "string" ? candidate.code : "";
   const errorName = typeof candidate.name === "string" ? candidate.name : "";
-  console.error("API error", { code, message: rawMessage, details: candidate.details });
+  console.error("API error", { code, name: errorName });
 
   if (
     errorName === "AuthApiError" &&
@@ -669,7 +668,7 @@ app.use((error: unknown, _request: Request, response: Response, _next: NextFunct
     response.status(503).json({ error: "La base de datos no tiene todas las columnas actualizadas. Ejecuta nuevamente la migración de Supabase y reinicia el backend." });
     return;
   }
-  response.status(500).json({ error: rawMessage });
+  response.status(500).json({ error: "Error interno del servidor." });
 });
 
 app.listen(config.port, "0.0.0.0", () => {

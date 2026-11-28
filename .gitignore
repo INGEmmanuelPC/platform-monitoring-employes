@@ -26,3 +26,5 @@ yarn-debug.log*
 yarn-error.log*
 # Claves de cuenta de servicio de Firebase (FCM): nunca se versionan
 *firebase-adminsdk*.json
+# Local Postman credentials and test IDs
+/postman/TecnicosCampo.private.postman_environment.json

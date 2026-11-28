@@ -57,7 +57,7 @@ no solo el código.
    avanza el reporte) se aplica en **tres capas que dicen lo mismo**: una función
    pura en la app, otra en el backend y triggers en Postgres, que son la defensa
    final porque la política RLS deja al técnico escribir directo a PostgREST.
-   Ver ADR 0011 (reporte) y ADR 0013 (roles y foto «después»). Si cambias una
+   Ver ADR 0012 (reporte) y ADR 0014 (roles y foto «después»). Si cambias una
    regla, cámbiala en las tres y en sus pruebas.
 
 ## Stack — fijo, no proponer alternativas
@@ -84,7 +84,7 @@ El equipo desarrolla en **Expo Go**, y eso bloquea cosas:
 | `expo-sqlite`, cámara, ubicación en primer plano | Sí | Todo el núcleo funciona |
 | **Notificaciones push remotas** | **No** (Android, desde SDK 53) | En Expo Go el técnico no recibe push: abre la app y ella sincroniza. El push solo llega en un APK (ADR 0009). |
 | **Ubicación en segundo plano** | **No** | No hay rastreo continuo. Se capturan coordenadas **por evento**: llegada y salida. |
-| Tareas en segundo plano | **No** en Expo Go | Solo un APK o development build. La sincronización automática vive en primer plano (red + `AppState`) y la tarea de fondo es un respaldo (ADR 0012) |
+| Tareas en segundo plano | **No** en Expo Go | Solo un APK o development build. La sincronización automática vive en primer plano (red + `AppState`) y la tarea de fondo es un respaldo (ADR 0013) |
 
 **Rastreo en vivo:** no lo propongas, no funciona en el entorno actual.
 **Push remoto:** implementado en el ADR 0009 y desactivado a propósito en Expo Go
@@ -106,23 +106,22 @@ Ya existe:
 - `src/navigation/` y `src/providers/` — navegadores y proveedores globales
 - NativeWind v5 configurado y verificado en dispositivo
 
-Además de lo anterior ya existe (el detalle y los PR están en
-`../PROXIMOS-PASOS.md`, sección 2):
+Además de lo anterior ya existe:
 
 - SQLite como fuente de verdad, cola de sincronización transaccional y backend HTTP.
 - **Máquina de estados** de los tres ejes en funciones puras (`src/domain/`), con
-  pruebas, y la misma regla en el backend y en Postgres (ADR 0011 y 0013).
+  pruebas, y la misma regla en el backend y en Postgres (ADR 0012 y 0014).
 - **Flujo completo del técnico:** voy en camino, llegada, fotos antes y después,
   nota, y **lienzo de firma real** (SVG).
 - **Roles:** el técnico solo avanza el flujo de campo; cancelar y cerrar son del
-  administrador, que también puede ejecutar trabajos (ADR 0013).
+  administrador, que también puede ejecutar trabajos (ADR 0014).
 - **Eje del reporte sin IA:** el admin redacta, aprueba y cierra desde la pantalla
-  `trabajo/[id]/revision` (ADR 0011).
+  `trabajo/[id]/revision` (ADR 0012).
 - **Sincronización automática** al volver la red o a primer plano, con candado
-  único y backoff (ADR 0012). Toda sincronización pasa por `src/data/sync-runner.ts`;
+  único y backoff (ADR 0013). Toda sincronización pasa por `src/data/sync-runner.ts`;
   no llames a `processSyncQueue` directamente.
 - **Cancelar con motivo** (admin, requiere red) desde el detalle del trabajo.
-- **Consentimiento de ubicación** una vez por cuenta (ADR 0010), todavía sin GPS.
+- **Consentimiento de ubicación** una vez por cuenta (ADR 0011), todavía sin GPS.
 - **Notificaciones push** en código (ADR 0009); falta la infraestructura del APK.
 
 Aún no existe: **nota de voz real**, `event_id` para idempotencia, rastreo GPS,
@@ -236,8 +235,9 @@ llega, toma una foto, graba una nota de voz, el cliente firma y el trabajo queda
 `COMPLETADO`; al volver la red se sincroniza sin duplicados y el admin, desde la
 misma app, lo aprueba y lo cierra.
 
-**Qué falta y en qué orden está en `../PROXIMOS-PASOS.md`.** Léelo antes de elegir
-una tarea y **actualízalo al terminar** (marca lo hecho y suma una sección en el
-apartado 2): es la fuente de verdad del estado del proyecto.
+**Pendientes conocidos:** nota de voz real, `event_id` para idempotencia,
+seguimiento GPS, PDF del reporte, panel web y validación de los flujos en un
+dispositivo. Comprueba el código, README y ADR vigentes antes de escoger una
+tarea; no asumas que existe un plan de trabajo central versionado.
 
 Si algo no es necesario para esa definición de terminado, no entra todavía.

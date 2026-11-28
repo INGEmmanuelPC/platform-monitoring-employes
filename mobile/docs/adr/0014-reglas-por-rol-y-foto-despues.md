@@ -1,4 +1,4 @@
-# 0013 - Reglas del servidor por rol y foto «después» obligatoria
+# 0014 - Reglas del servidor por rol y foto «después» obligatoria
 
 - **Estado:** aceptada
 - **Fecha:** 2026-11-24
@@ -20,7 +20,7 @@ El servidor no lo cumplía:
 
 ## Decisión
 
-La misma regla en **tres capas**, igual que el eje del reporte (ADR 0011):
+La misma regla en **tres capas**, igual que el eje del reporte (ADR 0012):
 
 | Rol | Transiciones permitidas |
 |---|---|
@@ -57,7 +57,7 @@ que un 403 solo lo provoca alguien manipulando las peticiones.
 - Se cumple lo que decía el documento de visión; el administrador conserva la
   capacidad de ejecutar trabajos desde Hoy.
 - Si un técnico lograra encolar una operación no permitida, la cola la reintentaría
-  con backoff (ADR 0012) sin resolverse. Es un caso de manipulación, no del flujo
+  con backoff (ADR 0013) sin resolverse. Es un caso de manipulación, no del flujo
   normal.
 - Sigue pendiente restringir **qué columnas** puede editar el técnico desde
   PostgREST (cliente, dirección, descripción), y la pantalla de admin para

@@ -1,4 +1,4 @@
-# 0012 - Sincronización automática: red, primer plano y tarea de segundo plano
+# 0013 - Sincronización automática: red, primer plano y tarea de segundo plano
 
 - **Estado:** aceptada
 - **Fecha:** 2026-11-23
