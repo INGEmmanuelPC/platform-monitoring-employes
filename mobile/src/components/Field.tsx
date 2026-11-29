@@ -63,6 +63,7 @@ export default function Field<T extends FieldValues>({
           <TextInput
             editable={editable}
             {...input}
+            keyboardAppearance="light"
             className={inputClassName}
             placeholder={placeholder}
             accessibilityLabel={label}

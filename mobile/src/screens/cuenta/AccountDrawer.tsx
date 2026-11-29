@@ -40,7 +40,7 @@ export function AccountDrawer({ visible, onClose }: AccountDrawerProps) {
       importantForAccessibility={visible ? "auto" : "no-hide-descendants"}
       style={StyleSheet.absoluteFill}
     >
-      <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle]}>
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: DESIGN.colors.text }, backdropStyle]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Cerrar menú lateral"
@@ -50,7 +50,19 @@ export function AccountDrawer({ visible, onClose }: AccountDrawerProps) {
       </Animated.View>
       <Animated.View
         style={[
-          styles.drawer,
+          {
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: 0,
+            backgroundColor: DESIGN.colors.canvas,
+            ...RAISED_SURFACE,
+            elevation: 12,
+            shadowColor: DESIGN.colors.text,
+            shadowOffset: { width: 3, height: 0 },
+            shadowOpacity: 0.2,
+            shadowRadius: 8,
+          },
           { width: drawerWidth, paddingTop: insets.top, paddingBottom: insets.bottom },
           drawerStyle,
         ]}
@@ -60,22 +72,3 @@ export function AccountDrawer({ visible, onClose }: AccountDrawerProps) {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  backdrop: {
-    backgroundColor: DESIGN.colors.text,
-  },
-  drawer: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: DESIGN.colors.canvas,
-    ...RAISED_SURFACE,
-    elevation: 12,
-    shadowColor: DESIGN.colors.text,
-    shadowOffset: { width: 3, height: 0 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-  },
-});

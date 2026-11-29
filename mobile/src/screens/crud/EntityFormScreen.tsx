@@ -29,7 +29,7 @@ export function EntityFormScreen({ entity, edit }: { entity: EntityName; edit: b
         <ScreenHeader
           eyebrow={edit ? "Administración · Editar" : "Administración · Crear"}
           title={formTitle}
-          subtitle="Completa la ficha técnica y guarda los cambios"
+          subtitle={edit ? "Modifica los datos del registro." : "Completa los datos del registro."}
           showBack
         />
 

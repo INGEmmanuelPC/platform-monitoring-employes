@@ -1,12 +1,12 @@
-# ADR 0010: Headers operativos y preferencias de apariencia
+# ADR 0010: Headers operativos y tema claro fijo
 
 ## Contexto
 
 Las pantallas CRUD no tenían un encabezado visual propio porque el stack raíz
 oculta los headers de Expo Router. El stack de trabajo usaba títulos genéricos
-que no expresaban el contexto de una orden de servicio. Además, la aplicación
-seguía únicamente el tema del sistema y no permitía conservar una preferencia
-del usuario.
+que no expresaban el contexto de una orden de servicio. La alternancia entre
+temas causaba inconsistencias visuales, por lo que la aplicación usa ahora un
+tema claro fijo.
 
 ## Decisión
 
@@ -16,15 +16,13 @@ del usuario.
   breadcrumbs largos y conservar el control de regreso.
 - `TrabajoStack` mantiene el header nativo, pero usa títulos operativos,
   superficie del sistema visual y el texto de regreso `Atrás`.
-- `AppearanceProvider` centraliza los modos `light` y `dark`.
-- La preferencia se guarda en `localStorage` para web y `expo-secure-store`
-  para Android/iOS. Si no existe preferencia, se usa el tema del sistema.
-- `AppearanceControl` expone el selector en Cuenta y actualiza tokens de
-  superficies, texto, estados y barra de estado.
+- La paleta clara de `DESIGN` es la única paleta activa.
+- Expo, React Navigation, la barra de estado, el teclado y los estilos base web
+  se configuran para usar apariencia clara.
+- No se ofrece selector de apariencia ni se persiste una preferencia de tema.
 
 ## Consecuencias
 
 Los headers mantienen la navegación existente, pero eliminan rutas visuales
-redundantes. La preferencia se conserva entre sesiones. El tema se aplica a
-los tokens compartidos; las pantallas que incorporen colores literales en el
-futuro deben migrarlos a `DESIGN`.
+redundantes. Toda la aplicación comparte los mismos tokens claros; las pantallas
+que incorporen colores literales en el futuro deben migrarlos a `DESIGN`.

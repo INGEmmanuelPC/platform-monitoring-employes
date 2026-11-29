@@ -19,7 +19,11 @@ export default function HoyScreen() {
   const completados = trabajos.filter((trabajo) => trabajo.estado === "COMPLETADO" || trabajo.estado === "CERRADO").length;
 
   return (
-    <ScrollView className="flex-1" style={{ backgroundColor: DESIGN.colors.canvas }}>
+    <ScrollView
+      className="flex-1"
+      style={{ backgroundColor: DESIGN.colors.canvas }}
+      contentContainerStyle={{ flexGrow: 1, backgroundColor: DESIGN.colors.canvas }}
+    >
       <View className="gap-4 p-4">
         <View className="gap-1 border-l-4 pl-3" style={{ borderLeftColor: DESIGN.colors.brand }}>
           <Text className="text-xs font-semibold uppercase tracking-widest" style={{ color: DESIGN.colors.brand }}>

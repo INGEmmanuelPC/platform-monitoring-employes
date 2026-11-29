@@ -86,6 +86,7 @@ export default function RevisionScreen() {
               <Text className="text-sm font-semibold" style={{ color: DESIGN.colors.text }}>{T.campo.etiqueta}</Text>
               <TextInput
                 accessibilityLabel={T.campo.etiqueta}
+                keyboardAppearance="light"
                 className="min-h-40 rounded-2xl border p-3"
                 style={{ color: DESIGN.colors.text, backgroundColor: editable ? DESIGN.colors.inset : DESIGN.colors.disabled, borderColor: DESIGN.colors.border, borderRadius: DESIGN.radius.card, textAlignVertical: "top" }}
                 placeholder={T.campo.placeholder}

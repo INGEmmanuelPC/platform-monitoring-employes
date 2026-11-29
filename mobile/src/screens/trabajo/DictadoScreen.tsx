@@ -85,7 +85,7 @@ export default function DictadoScreen() {
             disabled={savingAudio}
           />
         ) : null}
-        <TextInput className="min-h-28 w-full rounded-2xl border p-3" style={{ color: DESIGN.colors.text, backgroundColor: DESIGN.colors.surface, borderColor: DESIGN.colors.border, borderRadius: DESIGN.radius.card, borderBottomWidth: 3, borderBottomColor: DESIGN.colors.borderSubtle, ...RAISED_SURFACE }} placeholder="Escribe qué encontraste y qué hiciste" placeholderTextColor={DESIGN.colors.textSecondary} multiline value={note} onChangeText={setNote} />
+        <TextInput keyboardAppearance="light" className="min-h-28 w-full rounded-2xl border p-3" style={{ color: DESIGN.colors.text, backgroundColor: DESIGN.colors.surface, borderColor: DESIGN.colors.border, borderRadius: DESIGN.radius.card, borderBottomWidth: 3, borderBottomColor: DESIGN.colors.borderSubtle, ...RAISED_SURFACE }} placeholder="Escribe qué encontraste y qué hiciste" placeholderTextColor={DESIGN.colors.textSecondary} multiline value={note} onChangeText={setNote} />
         {recordingError ? <Text className="text-sm" style={{ color: DESIGN.colors.error }}>{recordingError}</Text> : null}
         {error ? <Text className="text-sm" style={{ color: DESIGN.colors.error }}>{error}</Text> : null}
         <Button text="Guardar nota escrita" onPress={() => void saveNote()} className="w-full" disabled={recorderState.isRecording || savingAudio} />

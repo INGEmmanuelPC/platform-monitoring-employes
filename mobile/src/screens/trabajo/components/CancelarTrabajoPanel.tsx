@@ -25,6 +25,7 @@ export function CancelarTrabajoPanel({ trabajoId, onCancelled }: { trabajoId: st
       <Text className="text-sm font-semibold" style={{ color: DESIGN.colors.text }}>{T.campo}</Text>
       <TextInput
         accessibilityLabel={T.campo}
+        keyboardAppearance="light"
         className="min-h-24 rounded-2xl border p-3"
         style={{ color: DESIGN.colors.text, backgroundColor: DESIGN.colors.inset, borderColor: DESIGN.colors.border, borderRadius: DESIGN.radius.card, textAlignVertical: "top" }}
         placeholder={T.placeholder}

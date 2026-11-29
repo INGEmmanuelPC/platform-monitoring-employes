@@ -18,12 +18,13 @@ export default function TecnicoTabs() {
   useEffect(() => setDrawerVisible(false), [pathname]);
 
   return (
-    <View className="flex-1">
+    <View className="flex-1" style={{ backgroundColor: DESIGN.colors.canvas }}>
       <Tabs
         screenOptions={{
           tabBarActiveTintColor: DESIGN.colors.brand,
           tabBarInactiveTintColor: DESIGN.colors.textSecondary,
           tabBarButton: HapticTab,
+          sceneStyle: { backgroundColor: DESIGN.colors.canvas },
           headerLeft: () => <DrawerToggleButton onPress={() => setDrawerVisible(true)} />,
           headerRight: () => <IndicadorSync />,
           tabBarLabelStyle: { fontSize: 13, fontFamily: Fonts.button },

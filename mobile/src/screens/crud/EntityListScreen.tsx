@@ -27,12 +27,12 @@ export function EntityListScreen({ entity }: { entity: EntityName }) {
     >
       <View className="gap-4 p-4">
         <ScreenHeader eyebrow="Administración" title={definition.title} subtitle="Registros operativos y seguimiento" showBack />
-        <View className="flex-row items-center justify-between">
-          <Text className="font-mono text-[10px] uppercase" style={{ color: DESIGN.colors.textSecondary }}>{items.length} registros en sistema</Text>
-          <Button text="Nuevo" onPress={() => router.push(createPaths[entity] as never)} />
+        <View className="flex-row items-center gap-3">
+          <Text className="flex-1 font-mono text-[10px] uppercase" style={{ color: DESIGN.colors.textSecondary, flexShrink: 1 }}>{items.length} registros en sistema</Text>
+          <Button fullWidth={false} text="Nuevo" onPress={() => router.push(createPaths[entity] as never)} />
         </View>
         <View className="border-b-2" style={{ borderBottomColor: DESIGN.colors.brand }}>
-          <TextInput accessibilityLabel="Buscar registros" placeholderTextColor={DESIGN.colors.textSecondary} className="min-h-12 px-1 text-base" style={{ minHeight: 48, color: DESIGN.colors.text, backgroundColor: DESIGN.colors.inset }} placeholder="Buscar en registros..." value={search} onChangeText={setSearch} />
+          <TextInput accessibilityLabel="Buscar registros" keyboardAppearance="light" placeholderTextColor={DESIGN.colors.textSecondary} className="min-h-12 px-1 text-base" style={{ minHeight: 48, color: DESIGN.colors.text, backgroundColor: DESIGN.colors.inset }} placeholder="Buscar en registros..." value={search} onChangeText={setSearch} />
         </View>
         {loading ? <ListSkeleton count={3} /> : null}
         {error ? <ErrorBanner message={error} onRetry={reload} /> : null}
