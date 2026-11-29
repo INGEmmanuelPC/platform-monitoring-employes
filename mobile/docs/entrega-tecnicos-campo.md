@@ -63,9 +63,9 @@ No se modificó el documento de visión porque ya contiene el estilo elegido, su
 
 ## Postman
 
-Rutas reales incluidas: `GET /health`, `POST /auth/login`, `GET /ordenes`, `GET /ordenes/:id`, `PATCH /ordenes/:id` y `POST /sync`. Hay comprobaciones para salto `ASIGNADO→EN_SITIO`, completar sin firma, transición válida, estado desconocido, payload vacío, cancelación terminal, atomicidad del lote y reintento idempotente. Los scripts leen el trabajo después de las mutaciones/rechazos.
+Actualización de la colección: además de `GET /health`, `POST /auth/login`, `GET /ordenes`, `GET /ordenes/:id`, `PATCH /ordenes/:id` y `POST /sync`, ahora cubre `POST /ordenes` para crear y asignar un fixture y `GET /tecnicos` para comprobar `401` sin token y `403` para el rol técnico. La creación prueba que el servidor mantiene el estado inicial `ASIGNADO` aunque el cliente envíe `COMPLETADO`. También mantiene los casos de salto `ASIGNADO→EN_SITIO`, completar sin firma, transición válida, estado desconocido, payload vacío, cancelación terminal, atomicidad del lote y reintento idempotente.
 
-La colección y el entorno se pueden importar y sus JSON son válidos. **No se ejecutó en Postman/Newman ni contra la demo**: Newman no está instalado, los UUID son fixtures que debe preparar el responsable en un Supabase de pruebas, y la URL pública de Render no está versionada. El README de Postman especifica el procedimiento.
+La colección y el entorno se pueden importar y sus JSON son válidos. Se ejecutó con Newman el grupo local sin sesión: `/health` devolvió `200`, y `/ordenes` y `/tecnicos` devolvieron `401`; pasaron 4 aserciones. Después se intentó la colección completa en Postman con el backend local y el entorno privado: 31 solicitudes, 51 aserciones, 41 fallidas. `POST /auth/login` devolvió `400`, por lo que no se obtuvo token y las llamadas protegidas devolvieron `401`; ninguna escritura llegó a Supabase. La ejecución no valida aún los contratos autenticados. Corregir `email`/`password` en **Current value** y repetir primero el grupo de autenticación. El README de Postman detalla el procedimiento y advierte que la colección completa crea y modifica fixtures persistentes.
 
 ## Pruebas ejecutadas
 

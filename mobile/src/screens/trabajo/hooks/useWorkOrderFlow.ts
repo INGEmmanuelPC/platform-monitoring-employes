@@ -56,7 +56,7 @@ export function useWorkOrderFlow() {
   const pasos: Paso[] = [
     { ruta: "llegada", titulo: "Marcar llegada", icono: "mappin.and.ellipse", hecho: trabajo?.llegada_at !== null && trabajo?.llegada_at !== undefined },
     { ruta: "evidencia", titulo: "Fotos antes y después", icono: "camera.fill", hecho: evidenceTypes.includes("FOTO_ANTES") && evidenceTypes.includes("FOTO_DESPUES") },
-    { ruta: "dictado", titulo: "Contar qué hiciste", icono: "mic.fill", hecho: evidenceTypes.includes("NOTA"), opcional: true },
+    { ruta: "dictado", titulo: "Contar qué hiciste", icono: "mic.fill", hecho: evidenceTypes.includes("NOTA") || evidenceTypes.includes("AUDIO"), opcional: true },
     { ruta: "firma", titulo: "Firma del cliente", icono: "signature", hecho: evidenceTypes.includes("FIRMA") },
   ];
 

@@ -9,7 +9,11 @@ export type AccionTrabajo =
 
 export type ContextoTransicionTrabajo = {
   tieneFirma?: boolean;
-  tieneFoto?: boolean;
+  // Hace falta al menos una foto «después»; una foto «antes» sola no basta.
+  tieneFotoDespues?: boolean;
+  // Quién actúa. Cancelar y cerrar son del administrador; el servidor y
+  // Postgres (migración 011) aplican la misma regla.
+  rol?: "tecnico" | "admin";
   estadoReporte?: EstadoReporte;
   motivoCancelacion?: string;
 };
@@ -67,11 +71,14 @@ export function transicionarTrabajo(
     throw new Error(`No se puede ${nombreAccion} desde el estado ${String(estado)}.`);
   }
 
+  if ((accion === "cerrar" || accion === "cancelar") && contexto.rol === "tecnico") {
+    throw new Error("Solo un administrador puede cancelar o cerrar un trabajo.");
+  }
   if (accion === "completar" && !contexto.tieneFirma) {
     throw new Error("El cliente debe firmar antes de terminar el trabajo.");
   }
-  if (accion === "completar" && !contexto.tieneFoto) {
-    throw new Error("El trabajo debe incluir al menos una foto antes de terminar.");
+  if (accion === "completar" && !contexto.tieneFotoDespues) {
+    throw new Error("El trabajo debe incluir al menos una foto «después» antes de terminar.");
   }
   if (accion === "cerrar" && contexto.estadoReporte !== "APROBADO") {
     throw new Error("Solo se puede cerrar un trabajo con el reporte aprobado.");
@@ -81,4 +88,20 @@ export function transicionarTrabajo(
   }
 
   return siguiente;
+}
+
+// Desde dónde se puede cancelar: antes de completar. Igual que en el backend
+// y en Postgres (validar_transicion_trabajo).
+export function puedeCancelarse(estado: string): boolean {
+  return estado === "ASIGNADO" || estado === "EN_CAMINO" || estado === "EN_SITIO";
+}
+
+export const MAX_MOTIVO_CANCELACION = 1000;
+
+// Devuelve null si el motivo sirve, o el problema si no.
+export function problemaMotivoCancelacion(motivo: string): "vacio" | "largo" | null {
+  const limpio = motivo.trim();
+  if (!limpio) return "vacio";
+  if (limpio.length > MAX_MOTIVO_CANCELACION) return "largo";
+  return null;
 }

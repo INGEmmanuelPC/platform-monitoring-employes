@@ -1,5 +1,4 @@
 import {
-  DarkTheme,
   DefaultTheme,
   ThemeProvider,
 } from "@react-navigation/native";
@@ -10,13 +9,14 @@ import { useFonts } from "expo-font";
 import { SQLiteProvider } from "expo-sqlite";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { PropsWithChildren, useEffect } from "react";
+import { PropsWithChildren, Suspense, useLayoutEffect } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { Platform } from "react-native";
 import "react-native-reanimated";
 
-import { useColorScheme } from "@/hooks/use-color-scheme";
-import { initializeDatabase } from "@/src/data/database";
+import { initializeDatabase, NOMBRE_BASE_DATOS } from "@/src/data/database";
 import { AuthProvider } from "@/src/session/AuthProvider";
+import { ConsentimientoProvider } from "@/src/session/ConsentimientoProvider";
 import { RouteGuard } from "@/src/session/RouteGuard";
 import { AppAlertProvider } from "@/components/AppAlert";
 
@@ -25,35 +25,47 @@ import "@/global.css";
 SplashScreen.preventAutoHideAsync();
 
 export function AppProviders({ children }: PropsWithChildren) {
-  const colorScheme = useColorScheme();
   const [fontsLoaded, fontsError] = useFonts({
     Archivo_700Bold,
     IBMPlexSans_400Regular,
     IBMPlexSans_600SemiBold,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (fontsLoaded || fontsError) {
       SplashScreen.hideAsync();
     }
   }, [fontsLoaded, fontsError]);
 
-  if (!fontsLoaded && !fontsError) {
+  const contentReady = fontsLoaded || fontsError;
+  if (!contentReady && Platform.OS !== "web") {
     return null;
   }
 
+  return <AppProviderTree>{contentReady ? children : null}</AppProviderTree>;
+}
+
+function AppProviderTree({ children }: PropsWithChildren) {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <AppAlertProvider>
         <AuthProvider>
-          <SQLiteProvider databaseName="empleados.db" onInit={initializeDatabase}>
-            <ThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
-              <RouteGuard>
-                {children}
-              </RouteGuard>
-              <StatusBar style="auto" />
-            </ThemeProvider>
-          </SQLiteProvider>
+          <ConsentimientoProvider>
+            <Suspense fallback={null}>
+              <SQLiteProvider
+                databaseName={NOMBRE_BASE_DATOS}
+                onInit={initializeDatabase}
+                useSuspense={Platform.OS === "web" && typeof window !== "undefined"}
+              >
+                <ThemeProvider value={DefaultTheme}>
+                  <RouteGuard>
+                    {children}
+                  </RouteGuard>
+                  <StatusBar style="dark" />
+                </ThemeProvider>
+              </SQLiteProvider>
+            </Suspense>
+          </ConsentimientoProvider>
         </AuthProvider>
       </AppAlertProvider>
     </GestureHandlerRootView>

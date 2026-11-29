@@ -10,6 +10,34 @@
   },
   "item": [
     {
+      "name": "0. Smoke local sin datos ni sesión",
+      "description": "Puede ejecutarse en local sin Supabase ni credenciales: GET público y respuestas 401 antes de consultar datos.",
+      "item": [
+        {
+          "name": "Salud HTTP local",
+          "request": { "method": "GET", "auth": { "type": "noauth" }, "url": "{{baseUrl}}/health" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('responde HTTP 200', () => pm.response.to.have.status(200));",
+            "pm.test('identifica el servicio backend', () => pm.expect(pm.response.json().status).to.eql('ok'));"
+          ] } }]
+        },
+        {
+          "name": "GET /ordenes sin token responde 401",
+          "request": { "method": "GET", "auth": { "type": "noauth" }, "url": "{{baseUrl}}/ordenes" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('ruta protegida responde HTTP 401', () => pm.response.to.have.status(401));"
+          ] } }]
+        },
+        {
+          "name": "GET /tecnicos sin token responde 401",
+          "request": { "method": "GET", "auth": { "type": "noauth" }, "url": "{{baseUrl}}/tecnicos" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('ruta administrativa responde HTTP 401', () => pm.response.to.have.status(401));"
+          ] } }]
+        }
+      ]
+    },
+    {
       "name": "1. Conectividad y autenticación",
       "item": [
         {
@@ -221,6 +249,76 @@
           "request": { "method": "GET", "url": "{{baseUrl}}/ordenes/{{ordenIdSyncValida}}" },
           "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
             "pm.test('el servidor persistió EN_CAMINO', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().estado).to.eql('EN_CAMINO'); });"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "6. Crear y asignar trabajo de prueba",
+      "description": "Solo ejecutar en un proyecto Supabase de pruebas con cliente y técnico desechables configurados.",
+      "item": [
+        {
+          "name": "Crear trabajo asignado (ignora estado forzado por cliente)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"cliente_id\": \"{{clienteIdDemo}}\",\n  \"tecnico_id\": \"{{tecnicoIdDemo}}\",\n  \"descripcion\": \"POSTMAN · trabajo de prueba\",\n  \"direccion\": \"Fixture descartable\",\n  \"estado\": \"COMPLETADO\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/ordenes"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('crea el trabajo con HTTP 201', () => pm.response.to.have.status(201));",
+            "const body = pm.response.json();",
+            "pm.test('el servidor asigna el técnico solicitado y conserva ASIGNADO', () => { pm.expect(body.id).to.be.a('string'); pm.expect(body.tecnico_id).to.eql(pm.environment.get('tecnicoIdDemo')); pm.expect(body.estado).to.eql('ASIGNADO'); });",
+            "pm.environment.set('ordenIdCreadaDemo', body.id);"
+          ] } }]
+        },
+        {
+          "name": "Confirmar trabajo creado y asignado",
+          "request": { "method": "GET", "url": "{{baseUrl}}/ordenes/{{ordenIdCreadaDemo}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('responde HTTP 200', () => pm.response.to.have.status(200));",
+            "pm.test('persistió el técnico y el estado seguro', () => { const body = pm.response.json(); pm.expect(body.tecnico_id).to.eql(pm.environment.get('tecnicoIdDemo')); pm.expect(body.estado).to.eql('ASIGNADO'); });"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "7. Autenticación y permisos",
+      "item": [
+        {
+          "name": "Rechazar listado de órdenes sin token",
+          "request": { "method": "GET", "auth": { "type": "noauth" }, "url": "{{baseUrl}}/ordenes" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('sin sesión responde HTTP 401', () => pm.response.to.have.status(401));"
+          ] } }]
+        },
+        {
+          "name": "Rechazar administración de técnicos sin token",
+          "request": { "method": "GET", "auth": { "type": "noauth" }, "url": "{{baseUrl}}/tecnicos" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('sin sesión responde HTTP 401', () => pm.response.to.have.status(401));"
+          ] } }]
+        },
+        {
+          "name": "Iniciar sesión como técnico de prueba",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "noauth" },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{tecnicoEmailDemo}}\",\n  \"password\": \"{{tecnicoPasswordDemo}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/auth/login"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('el técnico de prueba inicia sesión', () => pm.response.to.have.status(200));",
+            "const body = pm.response.json();",
+            "pm.environment.set('tecnicoAccessToken', body.session.access_token);"
+          ] } }]
+        },
+        {
+          "name": "Rechazar listado de técnicos para rol técnico",
+          "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tecnicoAccessToken}}", "type": "string" }] }, "url": "{{baseUrl}}/tecnicos" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('el backend responde HTTP 403 al rol técnico', () => pm.response.to.have.status(403));"
           ] } }]
         }
       ]

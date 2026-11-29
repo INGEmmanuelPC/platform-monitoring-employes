@@ -4,18 +4,47 @@ import multer from "multer";
 import { z, type ZodError } from "zod";
 
 import { config } from "./config.js";
+import { avisoPorCambioDeEstado, NotificadorExpoPush, type CambioDeEstado } from "./notificaciones.js";
+import { AlmacenTokensPushSupabase } from "./push-tokens.js";
 import { createAdminClient, createRequestClient } from "./supabase.js";
-import { esFirmaSvgValida, esTransicionTrabajoValida, type EstadoTrabajoServidor } from "./trabajo-state.js";
+import { transicionarReporte } from "./reporte-state.js";
+import {
+  esFirmaSvgValida,
+  esTransicionTrabajoValida,
+  MENSAJE_SOLO_ADMIN,
+  puedeTransicionarPorRol,
+  type EstadoTrabajoServidor,
+} from "./trabajo-state.js";
 import {
   clienteSchema,
   credentialsSchema,
   ordenSchema,
   patchSchema,
   registerSchema,
+  reporteAccionSchema,
   syncOperationSchema,
   tecnicoCreateSchema,
+  tokenPushSchema,
   tecnicoUpdateSchema,
 } from "./validation.js";
+
+const tokensPush = new AlmacenTokensPushSupabase();
+const notificador = new NotificadorExpoPush(tokensPush, process.env.EXPO_ACCESS_TOKEN);
+
+// Avisa según el cambio de estado. Nunca lanza: el cambio ya se guardó y un
+// aviso fallido no debe convertir la respuesta en un error.
+async function avisarCambioDeEstado(cambio: CambioDeEstado) {
+  try {
+    const decision = avisoPorCambioDeEstado(cambio);
+    if (!decision) return;
+    const destinatarios = decision.destinatario === "tecnico"
+      ? [cambio.tecnicoId]
+      : (await tokensPush.idsDeAdministradores()).filter((id) => id !== cambio.actorId);
+    await Promise.all(destinatarios.map((id) => notificador.avisar(id, decision.aviso)));
+  } catch (error) {
+    console.error("No se pudo preparar el aviso push:", error instanceof Error ? error.message : error);
+  }
+}
 
 const app = express();
 const apiRevision = "tecnicos-admin-r1";
@@ -136,10 +165,22 @@ app.post("/auth/logout", requireUser, async (_request, response) => {
 
 app.use(requireUser);
 
+// El id sale de la SESIÓN, nunca del cuerpo: si viniera del cuerpo, cualquiera
+// podría registrar su teléfono a nombre de otra persona y leer sus avisos.
+app.put("/auth/token-push", async (request, response, next) => {
+  try {
+    const { token } = parse(tokenPushSchema, request.body);
+    const userId = response.locals.user.id as string;
+    if (token) await tokensPush.guardarTokenPush(userId, token);
+    else await tokensPush.borrarTokenPush(userId);
+    response.status(204).end();
+  } catch (error) { next(error); }
+});
+
 app.post("/evidencias/upload", upload.single("file"), async (request, response, next) => {
   try {
     if (!request.file) {
-      response.status(400).json({ error: "No se recibió ninguna imagen." });
+      response.status(400).json({ error: "No se recibió ninguna evidencia." });
       return;
     }
     const requestedType = request.header("x-evidence-type");
@@ -148,16 +189,24 @@ app.post("/evidencias/upload", upload.single("file"), async (request, response, 
       response.status(400).json({ error: "La evidencia no tiene un identificador válido." });
       return;
     }
-    if (requestedType !== "FOTO_ANTES" && requestedType !== "FOTO_DESPUES") {
-      response.status(400).json({ error: "El tipo de fotografía no es válido." });
+    if (requestedType !== "FOTO_ANTES" && requestedType !== "FOTO_DESPUES" && requestedType !== "AUDIO") {
+      response.status(400).json({ error: "El tipo de evidencia no es válido." });
+      return;
+    }
+    if (requestedType === "AUDIO" && request.file.mimetype !== "audio/mp4") {
+      response.status(400).json({ error: "La nota de voz debe tener formato M4A." });
       return;
     }
     const type = requestedType;
     // La ruta estable hace idempotentes los reintentos de una carga offline.
-    const path = `${response.locals.user.id}/${evidenceId}-${type}.jpg`;
+    const extension = type === "AUDIO" ? "m4a" : "jpg";
+    const path = `${response.locals.user.id}/${evidenceId}-${type}.${extension}`;
     const { error } = await response.locals.supabase.storage
       .from("evidencias")
-      .upload(path, request.file.buffer, { contentType: request.file.mimetype, upsert: true });
+      .upload(path, request.file.buffer, {
+        contentType: type === "AUDIO" ? "audio/mp4" : request.file.mimetype,
+        upsert: true,
+      });
     if (error) throw error;
     response.status(201).json({ path });
   } catch (error) { next(error); }
@@ -166,6 +215,30 @@ app.post("/evidencias/upload", upload.single("file"), async (request, response, 
 app.post("/sync", async (request, response, next) => {
   try {
     const operations = z.array(syncOperationSchema).max(50).parse(request.body);
+    // Se lee el estado ANTES del RPC para poder comparar y avisar solo si cambió.
+    const idsTrabajos = [...new Set(operations.flatMap((op) => (op.entity === "trabajos" ? [op.entity_id] : [])))];
+    const antes = new Map<string, { estado: string; tecnico_id: string; cliente: string }>();
+    if (idsTrabajos.length > 0) {
+      const { data: previos } = await response.locals.supabase
+        .from("trabajos").select("id, estado, tecnico_id, cliente").in("id", idsTrabajos);
+      for (const fila of previos ?? []) antes.set(fila.id, fila);
+    }
+    // Regla de rol: el técnico no cancela ni cierra. Se simula el avance de cada
+    // trabajo dentro del lote (varias operaciones pueden encadenarse) y, si alguna
+    // transición válida no le corresponde a su rol, se rechaza TODO el lote.
+    const estadoSimulado = new Map([...antes].map(([id, fila]) => [id, fila.estado]));
+    for (const op of operations) {
+      if (op.entity !== "trabajos") continue;
+      const actual = estadoSimulado.get(op.entity_id);
+      if (actual === undefined) continue;
+      const siguiente = op.payload.estado;
+      if (actual !== siguiente && esTransicionTrabajoValida(actual, siguiente) &&
+          !puedeTransicionarPorRol(response.locals.profile.role, actual, siguiente)) {
+        response.status(403).json({ error: MENSAJE_SOLO_ADMIN });
+        return;
+      }
+      estadoSimulado.set(op.entity_id, siguiente);
+    }
     const { data, error } = await response.locals.supabase.rpc("sync_trabajos", {
       p_operations: operations,
     });
@@ -175,6 +248,33 @@ app.post("/sync", async (request, response, next) => {
         return;
       }
       throw error;
+    }
+    const duplicateIds = new Set<number>();
+    if (data && typeof data === "object" && "results" in data && Array.isArray(data.results)) {
+      for (const result of data.results) {
+        if (
+          result && typeof result === "object" &&
+          "id" in result && typeof result.id === "number" &&
+          "duplicate" in result && result.duplicate === true
+        ) {
+          duplicateIds.add(result.id);
+        }
+      }
+    }
+    for (const op of operations) {
+      if (op.entity !== "trabajos" || duplicateIds.has(op.id)) continue;
+      const previo = antes.get(op.entity_id);
+      if (!previo) continue;
+      await avisarCambioDeEstado({
+        trabajoId: op.entity_id,
+        cliente: previo.cliente,
+        tecnicoId: previo.tecnico_id,
+        estadoAnterior: previo.estado,
+        estadoNuevo: op.payload.estado,
+        actorId: response.locals.user.id,
+        actorRol: response.locals.profile.role,
+        motivoCancelacion: op.payload.motivo_cancelacion,
+      });
     }
     response.json(data);
   } catch (error) { next(error); }
@@ -275,6 +375,85 @@ app.delete("/tecnicos/:id", requireAdmin, async (request, response, next) => {
   } catch (error) { next(error); }
 });
 
+// --- Eje 3: el reporte, sin IA. Solo el administrador, y solo en línea. ---
+
+// Todo lo que el admin necesita ver para redactar y aprobar el reporte.
+app.get("/ordenes/:id/revision", requireAdmin, async (request, response, next) => {
+  try {
+    const id = z.string().uuid().parse(request.params.id);
+    const { data: trabajo, error } = await response.locals.supabase
+      .from("trabajos")
+      .select("id, cliente, direccion, descripcion, estado, reporte, reporte_texto, reporte_aprobado_at, llegada_at, hora_salida, observaciones")
+      .eq("id", id)
+      .maybeSingle();
+    if (error) throw error;
+    if (!trabajo) {
+      response.status(404).json({ error: "La orden no existe." });
+      return;
+    }
+    const { data: evidencias, error: evidenciasError } = await response.locals.supabase
+      .from("evidencias")
+      .select("tipo, storage_path, contenido, captured_at")
+      .eq("trabajo_id", id)
+      .order("captured_at", { ascending: true });
+    if (evidenciasError) throw evidenciasError;
+    type FilaEvidencia = { tipo: string; storage_path: string | null; contenido: string | null };
+    const lista: FilaEvidencia[] = evidencias ?? [];
+    const conRuta = (tipo: string) =>
+      lista.filter((item) => item.tipo === tipo && Boolean(item.storage_path?.trim())).length;
+    response.json({
+      trabajo,
+      notas: lista.filter((item) => item.tipo === "NOTA" && item.contenido?.trim()).map((item) => item.contenido as string),
+      tiene_firma: lista.some((item) => item.tipo === "FIRMA" && esFirmaSvgValida(item.contenido)),
+      fotos_antes: conRuta("FOTO_ANTES"),
+      fotos_despues: conRuta("FOTO_DESPUES"),
+    });
+  } catch (error) { next(error); }
+});
+
+// Redactar (o editar el borrador) y aprobar. Cerrar el trabajo sigue siendo
+// PATCH /ordenes/:id con estado CERRADO; al cerrarse, Postgres deja el reporte
+// ENTREGADO en la misma operación.
+app.patch("/ordenes/:id/reporte", requireAdmin, async (request, response, next) => {
+  try {
+    const id = z.string().uuid().parse(request.params.id);
+    const input = parse(reporteAccionSchema, request.body);
+    const { data: trabajo, error } = await response.locals.supabase
+      .from("trabajos")
+      .select("id, estado, reporte, reporte_texto")
+      .eq("id", id)
+      .maybeSingle();
+    if (error) throw error;
+    if (!trabajo) {
+      response.status(404).json({ error: "La orden no existe." });
+      return;
+    }
+    const texto = (input.texto ?? trabajo.reporte_texto ?? "").trim();
+    const resultado = transicionarReporte(trabajo.reporte, input.accion, {
+      rol: response.locals.profile.role,
+      estadoTrabajo: trabajo.estado,
+      texto,
+    });
+    if (!resultado.ok) {
+      response.status(409).json({ error: resultado.motivo });
+      return;
+    }
+    const { data, error: updateError } = await response.locals.supabase
+      .from("trabajos")
+      .update({ reporte: resultado.estado, reporte_texto: texto })
+      .eq("id", id)
+      .eq("reporte", trabajo.reporte)
+      .select("id, estado, reporte, reporte_texto, reporte_aprobado_at")
+      .maybeSingle();
+    if (updateError) throw updateError;
+    if (!data) {
+      response.status(409).json({ error: "El reporte cambió mientras se actualizaba. Actualízalo e inténtalo de nuevo." });
+      return;
+    }
+    response.json(data);
+  } catch (error) { next(error); }
+});
+
 function crudRoutes(path: string, table: "clientes" | "trabajos", schema: z.ZodObject<Record<string, z.ZodTypeAny>>) {
   app.get(path, async (request, response, next) => {
     try {
@@ -315,6 +494,17 @@ function crudRoutes(path: string, table: "clientes" | "trabajos", schema: z.ZodO
       }
       const { data, error } = await response.locals.supabase.from(table).insert(values).select().single();
       if (error) throw error;
+      if (table === "trabajos") {
+        await avisarCambioDeEstado({
+          trabajoId: data.id,
+          cliente: data.cliente,
+          tecnicoId: data.tecnico_id,
+          estadoAnterior: null,
+          estadoNuevo: data.estado,
+          actorId: response.locals.user.id,
+          actorRol: response.locals.profile.role,
+        });
+      }
       response.status(201).json(data);
     } catch (error) { next(error); }
   });
@@ -345,18 +535,21 @@ function crudRoutes(path: string, table: "clientes" | "trabajos", schema: z.ZodO
           response.status(409).json({ error: `El servidor rechazó la transición de ${trabajo.estado} a ${input.estado}.` });
           return;
         }
+        if (!puedeTransicionarPorRol(response.locals.profile.role, trabajo.estado, input.estado)) {
+          response.status(403).json({ error: MENSAJE_SOLO_ADMIN });
+          return;
+        }
         if (input.estado === "COMPLETADO") {
-          const [firma, fotoAntes, fotoDespues] = await Promise.all([
+          const [firma, fotoDespues] = await Promise.all([
             tieneEvidenciaValida(response.locals.supabase, request.params.id, "FIRMA"),
-            tieneEvidenciaValida(response.locals.supabase, request.params.id, "FOTO_ANTES"),
             tieneEvidenciaValida(response.locals.supabase, request.params.id, "FOTO_DESPUES"),
           ]);
           if (!firma) {
             response.status(409).json({ error: "No se puede completar el trabajo sin una firma capturada y sincronizada." });
             return;
           }
-          if (!fotoAntes && !fotoDespues) {
-            response.status(409).json({ error: "No se puede completar el trabajo sin una fotografía sincronizada." });
+          if (!fotoDespues) {
+            response.status(409).json({ error: "No se puede completar el trabajo sin una foto «después» sincronizada." });
             return;
           }
         }
@@ -380,6 +573,16 @@ function crudRoutes(path: string, table: "clientes" | "trabajos", schema: z.ZodO
           response.status(409).json({ error: "La orden cambió mientras se actualizaba. Actualízala e inténtalo de nuevo." });
           return;
         }
+        await avisarCambioDeEstado({
+          trabajoId: data.id,
+          cliente: data.cliente,
+          tecnicoId: data.tecnico_id,
+          estadoAnterior: trabajo.estado,
+          estadoNuevo: data.estado,
+          actorId: response.locals.user.id,
+          actorRol: response.locals.profile.role,
+          motivoCancelacion: data.motivo_cancelacion,
+        });
         response.json(data);
         return;
       }
@@ -438,14 +641,13 @@ app.use((error: unknown, _request: Request, response: Response, _next: NextFunct
   const candidate = error as {
     message?: unknown;
     code?: unknown;
-    details?: unknown;
     name?: unknown;
     status?: unknown;
   };
   const rawMessage = typeof candidate.message === "string" ? candidate.message : "Error interno del servidor.";
   const code = typeof candidate.code === "string" ? candidate.code : "";
   const errorName = typeof candidate.name === "string" ? candidate.name : "";
-  console.error("API error", { code, message: rawMessage, details: candidate.details });
+  console.error("API error", { code, name: errorName });
 
   if (
     errorName === "AuthApiError" &&
@@ -470,6 +672,10 @@ app.use((error: unknown, _request: Request, response: Response, _next: NextFunct
     response.status(409).json({ error: "No se puede eliminar este registro porque tiene datos relacionados." });
     return;
   }
+  if (code === "42501" && rawMessage.includes("administrador")) {
+    response.status(403).json({ error: rawMessage });
+    return;
+  }
   if (code === "42501" || rawMessage.toLowerCase().includes("row-level security")) {
     response.status(403).json({ error: "Supabase bloqueó la operación por RLS. Verifica que la orden pertenezca al usuario autenticado y que aplicaste las políticas de evidencias." });
     return;
@@ -482,7 +688,7 @@ app.use((error: unknown, _request: Request, response: Response, _next: NextFunct
     response.status(503).json({ error: "La base de datos no tiene todas las columnas actualizadas. Ejecuta nuevamente la migración de Supabase y reinicia el backend." });
     return;
   }
-  response.status(500).json({ error: rawMessage });
+  response.status(500).json({ error: "Error interno del servidor." });
 });
 
 app.listen(config.port, "0.0.0.0", () => {

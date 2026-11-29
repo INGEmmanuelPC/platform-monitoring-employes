@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { FORMATO_TOKEN_EXPO } from "./notificaciones.js";
+
 export const credentialsSchema = z.object({
   email: z.string().trim().email().max(160),
   password: z.string().min(6).max(128),
@@ -60,6 +62,11 @@ const syncEvidenciaPayloadSchema = z.discriminatedUnion("tipo", [
   }).strict(),
   z.object({
     trabajo_id: z.string().uuid(),
+    tipo: z.literal("AUDIO"),
+    storage_path: z.string().trim().min(1).max(1000),
+  }).strict(),
+  z.object({
+    trabajo_id: z.string().uuid(),
     tipo: z.literal("FIRMA"),
     contenido: z.string().max(100_000).regex(
       /<svg\b[^>]*>[\s\S]*<path\b[^>]*\bd="\s*M\s*-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?[\s\S]*L\s*-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?/i,
@@ -76,6 +83,7 @@ const syncEvidenciaPayloadSchema = z.discriminatedUnion("tipo", [
 export const syncOperationSchema = z.discriminatedUnion("entity", [
   z.object({
     id: z.number().int().positive(),
+    event_id: z.string().uuid().optional(),
     entity: z.literal("trabajos"),
     entity_id: z.string().uuid(),
     operation: z.literal("UPDATE"),
@@ -83,6 +91,7 @@ export const syncOperationSchema = z.discriminatedUnion("entity", [
   }).strict(),
   z.object({
     id: z.number().int().positive(),
+    event_id: z.string().uuid().optional(),
     entity: z.literal("evidencias"),
     entity_id: z.string().regex(/^[A-Za-z0-9_-]{1,160}$/),
     operation: z.literal("INSERT"),
@@ -94,3 +103,15 @@ export const patchSchema = <T extends z.ZodObject<Record<string, z.ZodTypeAny>>>
   schema.partial().refine((value) => Object.keys(value).length > 0, {
     message: "Envía al menos un cambio.",
   });
+
+// null = el teléfono deja de recibir avisos (cierre de sesión).
+export const tokenPushSchema = z.object({
+  token: z.string().trim().max(200).regex(FORMATO_TOKEN_EXPO, "El token push no tiene el formato de Expo.").nullable(),
+}).strict();
+
+// Acciones del administrador sobre el reporte (eje 3). El estado resultante lo
+// decide el servidor; el cliente solo dice qué quiere hacer.
+export const reporteAccionSchema = z.object({
+  accion: z.enum(["redactar", "aprobar"]),
+  texto: z.string().trim().max(5000).optional(),
+}).strict();

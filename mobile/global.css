@@ -8,3 +8,22 @@
 @import "tailwindcss/utilities.css";
 
 @import "nativewind/theme";
+
+:root,
+body,
+#root {
+  min-height: 100%;
+  background: #e9eef1;
+  color: #152630;
+  color-scheme: light;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body *,
+  body *::before,
+  body *::after {
+    transition-property: background-color, color, border-color, box-shadow;
+    transition-duration: 180ms;
+    transition-timing-function: ease-out;
+  }
+}

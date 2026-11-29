@@ -1,6 +1,7 @@
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Text, View } from "react-native";
 
 import { Button } from "@/components/Button";
+import { ScreenHeader } from "@/components/ScreenHeader";
 import { DESIGN } from "@/constants/design";
 import { type EntityName } from "@/src/api/entities";
 
@@ -11,6 +12,11 @@ import { useEntityForm } from "./hooks/useEntityForm";
 export function EntityFormScreen({ entity, edit }: { entity: EntityName; edit: boolean }) {
   const definition = definitions[entity];
   const { fields, control, clients, technicians, error, loading, isSubmitting, submit } = useEntityForm(entity, edit);
+  const formTitle = edit
+    ? `Editar ${definition.singular}`
+    : entity === "ordenes"
+      ? "Nueva orden de trabajo"
+      : `Nuevo ${definition.singular}`;
 
   return (
     <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : "height"}>
@@ -20,9 +26,12 @@ export function EntityFormScreen({ entity, edit }: { entity: EntityName; edit: b
         contentContainerClassName="gap-4 p-4 pb-8"
         keyboardShouldPersistTaps="handled"
       >
-        <Text className="font-display text-2xl" style={{ color: DESIGN.colors.text }}>
-          {edit ? "Editar" : "Nuevo"} {definition.title.slice(0, -1)}
-        </Text>
+        <ScreenHeader
+          eyebrow={edit ? "Administración · Editar" : "Administración · Crear"}
+          title={formTitle}
+          subtitle={edit ? "Modifica los datos del registro." : "Completa los datos del registro."}
+          showBack
+        />
 
         {loading ? (
           <View className="items-center gap-3 rounded-xl p-6" style={{ backgroundColor: DESIGN.colors.surface }}>

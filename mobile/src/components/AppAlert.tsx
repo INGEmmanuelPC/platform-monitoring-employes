@@ -19,33 +19,6 @@ type AlertContextValue = {
 
 const AlertContext = createContext<AlertContextValue | undefined>(undefined);
 
-const kindStyles: Record<AlertKind, { panel: string; title: string; button: string; buttonBorder: string }> = {
-  success: {
-    panel: DESIGN.status.trabajo.COMPLETADO.background,
-    title: DESIGN.status.trabajo.COMPLETADO.foreground,
-    button: DESIGN.status.trabajo.COMPLETADO.foreground,
-    buttonBorder: DESIGN.status.trabajo.COMPLETADO.foreground,
-  },
-  error: {
-    panel: DESIGN.colors.errorSurface,
-    title: DESIGN.colors.error,
-    button: DESIGN.colors.error,
-    buttonBorder: DESIGN.colors.dangerPressed,
-  },
-  warning: {
-    panel: DESIGN.status.trabajo.EN_SITIO.background,
-    title: DESIGN.status.trabajo.EN_SITIO.foreground,
-    button: DESIGN.status.trabajo.EN_SITIO.foreground,
-    buttonBorder: DESIGN.status.trabajo.EN_SITIO.foreground,
-  },
-  info: {
-    panel: DESIGN.status.trabajo.EN_CAMINO.background,
-    title: DESIGN.status.trabajo.EN_CAMINO.foreground,
-    button: DESIGN.status.trabajo.EN_CAMINO.foreground,
-    buttonBorder: DESIGN.status.trabajo.EN_CAMINO.foreground,
-  },
-};
-
 export function AppAlertProvider({ children }: PropsWithChildren) {
   const [alert, setAlert] = useState<AlertOptions | null>(null);
   const value = useMemo(
@@ -53,7 +26,33 @@ export function AppAlertProvider({ children }: PropsWithChildren) {
     [],
   );
   const kind = alert?.kind ?? "info";
-  const styles = kindStyles[kind];
+  const styles = kind === "success"
+    ? {
+        panel: DESIGN.status.trabajo.COMPLETADO.background,
+        title: DESIGN.status.trabajo.COMPLETADO.foreground,
+        button: DESIGN.status.trabajo.COMPLETADO.foreground,
+        buttonBorder: DESIGN.status.trabajo.COMPLETADO.foreground,
+      }
+    : kind === "error"
+      ? {
+          panel: DESIGN.colors.errorSurface,
+          title: DESIGN.colors.error,
+          button: DESIGN.colors.error,
+          buttonBorder: DESIGN.colors.dangerPressed,
+        }
+      : kind === "warning"
+        ? {
+            panel: DESIGN.status.trabajo.EN_SITIO.background,
+            title: DESIGN.status.trabajo.EN_SITIO.foreground,
+            button: DESIGN.status.trabajo.EN_SITIO.foreground,
+            buttonBorder: DESIGN.status.trabajo.EN_SITIO.foreground,
+          }
+        : {
+            panel: DESIGN.status.trabajo.EN_CAMINO.background,
+            title: DESIGN.status.trabajo.EN_CAMINO.foreground,
+            button: DESIGN.status.trabajo.EN_CAMINO.foreground,
+            buttonBorder: DESIGN.status.trabajo.EN_CAMINO.foreground,
+          };
 
   return (
     <AlertContext.Provider value={value}>

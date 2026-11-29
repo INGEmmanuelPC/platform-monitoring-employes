@@ -134,11 +134,36 @@ ella. No se duplican botones o campos manualmente.
 
 ## Estados visibles
 
-- Cargando: `ActivityIndicator` con color `#0a7ea4`.
+- Cargando: usar skeletons que representen la estructura del contenido cuando
+  esta ya se conoce; reservar `ActivityIndicator` para acciones puntuales sin
+  una estructura estable.
 - Error de formulario o servicio: `Text` con `text-red-600`.
 - Error destacado: superficie clara y texto `DESIGN.colors.error`.
 - Confirmación de guardado: diálogo nativo de React Native con el mensaje
   “Los cambios se guardaron correctamente”.
+
+Los botones aplican una presión breve y controlada para comunicar que la
+interacción fue recibida. La animación se desactiva cuando el sistema solicita
+reducir movimiento. Los estados vacíos incluyen una señal visual discreta y
+centrada, sin convertir un estado informativo en una acción nueva.
+
+## Encabezados y nombres de pantalla
+
+Los encabezados visibles al usuario son títulos comerciales definidos por
+producto, no nombres derivados de carpetas o archivos de Expo Router.
+
+Los títulos de las rutas CRUD viven en `src/navigation/screenTitles.ts`.
+El Stack raíz configura esos títulos y oculta su header técnico nativo; las
+pantallas CRUD mantienen un único `ScreenHeader` reutilizable con botón de
+regreso, título y contexto profesional.
+
+Los nombres internos como `crud`, `index`, `nuevo`, `[id]` o nombres de
+componentes no deben aparecer en ningún header visible. Los títulos se mantienen
+consistentes con el CRUD:
+
+- Técnicos, Clientes y Órdenes de trabajo para los listados.
+- Nuevo técnico, Nuevo cliente y Nueva orden de trabajo para la creación.
+- Editar técnico, Editar cliente y Editar orden de trabajo para el detalle.
 
 ## Configuración
 

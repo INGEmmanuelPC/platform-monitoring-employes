@@ -1,5 +1,6 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Animated,
   Pressable,
@@ -14,6 +15,7 @@ type ButtonVariant = "primary" | "secondary" | "danger";
 interface ButtonProps {
   text: string;
   className?: string;
+  fullWidth?: boolean;
   onPress: () => void;
   disabled?: boolean;
   loading?: boolean;
@@ -23,24 +25,10 @@ interface ButtonProps {
   testID?: string;
 }
 
-const VARIANT_STYLES: Record<ButtonVariant, ViewStyle> = {
-  primary: {
-    backgroundColor: DESIGN.colors.brand,
-    borderColor: DESIGN.colors.brandPressed,
-  },
-  secondary: {
-    backgroundColor: DESIGN.colors.surface,
-    borderColor: DESIGN.colors.border,
-  },
-  danger: {
-    backgroundColor: DESIGN.colors.error,
-    borderColor: DESIGN.colors.dangerPressed,
-  },
-};
-
 export function Button({
   text,
   className,
+  fullWidth = true,
   onPress,
   disabled,
   loading = false,
@@ -50,7 +38,13 @@ export function Button({
   testID,
 }: ButtonProps) {
   const scale = useRef(new Animated.Value(1)).current;
+  const [reduceMotion, setReduceMotion] = useState(false);
   const unavailable = disabled || loading;
+  const variantStyle: ViewStyle = variant === "primary"
+    ? { backgroundColor: DESIGN.colors.brand, borderColor: DESIGN.colors.brandPressed }
+    : variant === "secondary"
+      ? { backgroundColor: DESIGN.colors.surface, borderColor: DESIGN.colors.border }
+      : { backgroundColor: DESIGN.colors.error, borderColor: DESIGN.colors.dangerPressed };
   const textColor = variant === "secondary" ? DESIGN.colors.brand : DESIGN.colors.surface;
   const loadingColor = unavailable ? DESIGN.colors.disabledText : textColor;
   const pressedStyle: ViewStyle | undefined = unavailable
@@ -62,13 +56,27 @@ export function Button({
         : { backgroundColor: DESIGN.colors.brandPressed };
 
   const animateTo = (value: number) => {
+    if (reduceMotion) return;
     Animated.spring(scale, { toValue: value, useNativeDriver: true, speed: 24, bounciness: 4 }).start();
   };
+
+  useEffect(() => {
+    let mounted = true;
+    AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
+      if (mounted) setReduceMotion(enabled);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   return (
     <Animated.View
       className={className}
-      style={{ width: "100%", transform: [{ scale }] }}
+      style={{
+        ...(fullWidth ? { width: "100%" } : {}),
+        transform: [{ scale: reduceMotion ? 1 : scale }],
+      }}
     >
       <Pressable
         accessibilityRole="button"
@@ -84,7 +92,7 @@ export function Button({
         disabled={unavailable}
         style={({ pressed }) => [
           {
-            width: "100%",
+            width: fullWidth ? "100%" : undefined,
             minHeight: MIN_TOUCH_TARGET + 4,
             flexDirection: "row",
             alignItems: "center",
@@ -98,7 +106,7 @@ export function Button({
             opacity: 1,
             ...RAISED_SURFACE,
           },
-          VARIANT_STYLES[variant],
+          variantStyle,
           unavailable
             ? {
                 backgroundColor: DESIGN.colors.disabled,

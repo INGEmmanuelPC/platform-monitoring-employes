@@ -1,9 +1,11 @@
 import type { SQLiteDatabase } from "expo-sqlite";
+import { randomUUID } from "expo-crypto";
 
 import type { TrabajoLocal } from "./types";
 import { listEntities, syncOperations, uploadEvidence, type SyncOperation } from "@/src/api/entities";
 import { ApiRequestError } from "@/src/api/http";
 import { firmaSvgTieneTrazo, transicionTrabajoYaSuperada, transicionarTrabajo } from "@/src/domain/estadoTrabajo";
+import { transicionarReporte } from "@/src/domain/estadoReporte";
 import {
   buildTrabajosListQuery,
   buildTrabajoScopeFilter,
@@ -48,13 +50,35 @@ function workBindings(actorId: string, trabajoId: string, role: TrabajoListRole)
   return role === "admin" ? [trabajoId] : [trabajoId, actorId];
 }
 
+async function enqueueSyncOperation(
+  database: SQLiteDatabase,
+  entity: "trabajos" | "evidencias",
+  entityId: string,
+  operation: "UPDATE" | "INSERT",
+  payload: Record<string, unknown>,
+  actorId: string,
+  createdAt: string,
+) {
+  await database.runAsync(
+    `INSERT INTO sync_queue (entity, entity_id, operation, payload, event_id, actor_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    entity,
+    entityId,
+    operation,
+    JSON.stringify(payload),
+    randomUUID(),
+    actorId,
+    createdAt,
+  );
+}
+
 export async function getEvidencias(database: SQLiteDatabase, trabajoId: string) {
   return database.getAllAsync<{
-    tipo: "FOTO_ANTES" | "FOTO_DESPUES" | "NOTA" | "FIRMA";
+    tipo: "FOTO_ANTES" | "FOTO_DESPUES" | "NOTA" | "AUDIO" | "FIRMA";
     storage_path: string | null;
   }>(
     `SELECT tipo, storage_path FROM evidencias
-     WHERE trabajo_id = ? AND tipo IN ('FOTO_ANTES', 'FOTO_DESPUES', 'NOTA', 'FIRMA')
+     WHERE trabajo_id = ? AND tipo IN ('FOTO_ANTES', 'FOTO_DESPUES', 'NOTA', 'AUDIO', 'FIRMA')
      ORDER BY created_at`,
     trabajoId,
   );
@@ -84,7 +108,10 @@ export async function upsertTrabajos(
           WHEN trabajos.sync IN ('SOLO_LOCAL', 'EN_COLA', 'CONFLICTO') THEN trabajos.estado
           ELSE excluded.estado
         END,
-        reporte = excluded.reporte,
+        reporte = CASE
+          WHEN trabajos.sync IN ('SOLO_LOCAL', 'EN_COLA', 'CONFLICTO') THEN trabajos.reporte
+          ELSE excluded.reporte
+        END,
         updated_at = CASE
           WHEN trabajos.sync IN ('SOLO_LOCAL', 'EN_COLA', 'CONFLICTO') THEN trabajos.updated_at
           ELSE excluded.updated_at
@@ -207,22 +234,77 @@ export async function guardarNota(
   const now = new Date().toISOString();
   const evidenciaId = `NOTA-${Date.now()}`;
   await database.withTransactionAsync(async () => {
-    const trabajo = await database.getFirstAsync<{ id: string }>(
-      `SELECT id FROM trabajos WHERE ${workPredicate(role)}`,
+    const trabajo = await database.getFirstAsync<{ id: string; reporte: string }>(
+      `SELECT id, reporte FROM trabajos WHERE ${workPredicate(role)}`,
       ...workBindings(actorId, trabajoId, role),
     );
     if (!trabajo) throw new Error("No se encontró el trabajo disponible para esta cuenta.");
+    // Eje 3, sin red: guardar la nota deja el reporte en AUDIO_LISTO. Si ya
+    // estaba más adelante (otra nota, reporte en borrador), no se retrocede.
+    const reporte = transicionarReporte(trabajo.reporte, "registrarInsumo", { rol: role });
+    const nuevoReporte = reporte.ok ? reporte.estado : trabajo.reporte;
     await database.runAsync(
       `INSERT INTO evidencias (id, trabajo_id, tipo, contenido, captured_at, created_at)
        VALUES (?, ?, 'NOTA', ?, ?, ?)`, evidenciaId, trabajoId, contenido, now, now,
     );
     await database.runAsync(
-      `UPDATE trabajos SET sync = 'EN_COLA', updated_at = ? WHERE id = ?`, now, trabajoId,
+      `UPDATE trabajos SET sync = 'EN_COLA', reporte = ?, updated_at = ? WHERE id = ?`, nuevoReporte, now, trabajoId,
+    );
+    await enqueueSyncOperation(
+      database,
+      "evidencias",
+      evidenciaId,
+      "INSERT",
+      { trabajo_id: trabajoId, tipo: "NOTA", contenido },
+      actorId,
+      now,
+    );
+  });
+}
+
+export async function guardarAudio(
+  database: SQLiteDatabase,
+  trabajoId: string,
+  uri: string,
+  actorId: string,
+  role: TrabajoListRole = "tecnico",
+) {
+  if (!/^(file:|content:)/.test(uri)) {
+    throw new Error("La nota de voz no tiene una ruta local válida.");
+  }
+  const now = new Date().toISOString();
+  const evidenciaId = `AUDIO-${Date.now()}`;
+  await database.withTransactionAsync(async () => {
+    const trabajo = await database.getFirstAsync<{ id: string; reporte: string }>(
+      `SELECT id, reporte FROM trabajos WHERE ${workPredicate(role)}`,
+      ...workBindings(actorId, trabajoId, role),
+    );
+    if (!trabajo) throw new Error("No se encontró el trabajo disponible para esta cuenta.");
+    const reporte = transicionarReporte(trabajo.reporte, "registrarInsumo", { rol: role });
+    const nuevoReporte = reporte.ok ? reporte.estado : trabajo.reporte;
+    await database.runAsync(
+      `INSERT INTO evidencias (id, trabajo_id, tipo, storage_path, captured_at, created_at)
+       VALUES (?, ?, 'AUDIO', ?, ?, ?)`,
+      evidenciaId,
+      trabajoId,
+      uri,
+      now,
+      now,
     );
     await database.runAsync(
-      `INSERT INTO sync_queue (entity, entity_id, operation, payload, actor_id, created_at)
-       VALUES ('evidencias', ?, 'INSERT', ?, ?, ?)`, evidenciaId,
-      JSON.stringify({ trabajo_id: trabajoId, tipo: "NOTA", contenido }), actorId, now,
+      `UPDATE trabajos SET sync = 'EN_COLA', reporte = ?, updated_at = ? WHERE id = ?`,
+      nuevoReporte,
+      now,
+      trabajoId,
+    );
+    await enqueueSyncOperation(
+      database,
+      "evidencias",
+      evidenciaId,
+      "INSERT",
+      { trabajo_id: trabajoId, tipo: "AUDIO", storage_path: uri },
+      actorId,
+      now,
     );
   });
 }
@@ -243,16 +325,17 @@ export async function finalizarTrabajo(
     );
     if (!trabajo) throw new Error("No se encontró el trabajo de este técnico.");
 
-    const evidencias = await database.getFirstAsync<{ firma: string | null; tieneFoto: number }>(
+    const evidencias = await database.getFirstAsync<{ firma: string | null; tieneFotoDespues: number }>(
       `SELECT
          (SELECT contenido FROM evidencias WHERE trabajo_id = ? AND tipo = 'FIRMA' ORDER BY created_at DESC LIMIT 1) AS firma,
-         EXISTS(SELECT 1 FROM evidencias WHERE trabajo_id = ? AND tipo IN ('FOTO_ANTES', 'FOTO_DESPUES')) AS tieneFoto`,
+         EXISTS(SELECT 1 FROM evidencias WHERE trabajo_id = ? AND tipo = 'FOTO_DESPUES') AS tieneFotoDespues`,
       trabajoId,
       trabajoId,
     );
     const nuevoEstado = transicionarTrabajo(trabajo.estado, "completar", {
       tieneFirma: firmaSvgTieneTrazo(firmaSvg) || firmaSvgTieneTrazo(evidencias?.firma),
-      tieneFoto: Boolean(evidencias?.tieneFoto),
+      tieneFotoDespues: Boolean(evidencias?.tieneFotoDespues),
+      rol: role,
     });
     if (firmaSvg.trim()) {
       await database.runAsync(
@@ -264,11 +347,12 @@ export async function finalizarTrabajo(
         now,
         now,
       );
-      await database.runAsync(
-        `INSERT INTO sync_queue (entity, entity_id, operation, payload, actor_id, created_at)
-         VALUES ('evidencias', ?, 'INSERT', ?, ?, ?)`,
+      await enqueueSyncOperation(
+        database,
+        "evidencias",
         evidenciaId,
-        JSON.stringify({ trabajo_id: trabajoId, tipo: "FIRMA", contenido: firmaSvg }),
+        "INSERT",
+        { trabajo_id: trabajoId, tipo: "FIRMA", contenido: firmaSvg },
         actorId,
         now,
       );
@@ -283,10 +367,14 @@ export async function finalizarTrabajo(
       trabajo.estado,
     );
     if (updated.changes !== 1) throw new Error("El trabajo cambió de estado. Vuelve a abrirlo e inténtalo de nuevo.");
-    await database.runAsync(
-      `INSERT INTO sync_queue (entity, entity_id, operation, payload, actor_id, created_at)
-       VALUES ('trabajos', ?, 'UPDATE', ?, ?, ?)`, trabajoId,
-      JSON.stringify({ estado: nuevoEstado, hora_salida: now }), actorId, now,
+    await enqueueSyncOperation(
+      database,
+      "trabajos",
+      trabajoId,
+      "UPDATE",
+      { estado: nuevoEstado, hora_salida: now },
+      actorId,
+      now,
     );
   });
 }
@@ -315,11 +403,12 @@ export async function marcarEnCamino(
       trabajo.estado,
     );
     if (updated.changes !== 1) throw new Error("El trabajo cambió de estado. Vuelve a abrirlo e inténtalo de nuevo.");
-    await database.runAsync(
-      `INSERT INTO sync_queue (entity, entity_id, operation, payload, actor_id, created_at)
-       VALUES ('trabajos', ?, 'UPDATE', ?, ?, ?)`,
+    await enqueueSyncOperation(
+      database,
+      "trabajos",
       trabajoId,
-      JSON.stringify({ estado: nuevoEstado }),
+      "UPDATE",
+      { estado: nuevoEstado },
       actorId,
       now,
     );
@@ -353,13 +442,12 @@ export async function marcarLlegada(
       trabajo.estado,
     );
     if (updated.changes !== 1) throw new Error("El trabajo cambió de estado. Vuelve a abrirlo e inténtalo de nuevo.");
-    await database.runAsync(
-      `INSERT INTO sync_queue (entity, entity_id, operation, payload, actor_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+    await enqueueSyncOperation(
+      database,
       "trabajos",
       trabajoId,
       "UPDATE",
-      JSON.stringify({ estado: nuevoEstado, llegada_at: llegadaAt }),
+      { estado: nuevoEstado, llegada_at: llegadaAt },
       actorId,
       llegadaAt,
     );
@@ -382,7 +470,7 @@ export async function cancelarTrabajo(
     );
     if (!trabajo) throw new Error("No se encontró el trabajo de este técnico.");
 
-    const nuevoEstado = transicionarTrabajo(trabajo.estado, "cancelar", { motivoCancelacion: motivo });
+    const nuevoEstado = transicionarTrabajo(trabajo.estado, "cancelar", { motivoCancelacion: motivo, rol: role });
     const updated = await database.runAsync(
       `UPDATE trabajos SET estado = ?, motivo_cancelacion = ?, sync = 'EN_COLA', updated_at = ?
        WHERE ${workPredicate(role)} AND estado = ?`,
@@ -393,11 +481,12 @@ export async function cancelarTrabajo(
       trabajo.estado,
     );
     if (updated.changes !== 1) throw new Error("El trabajo cambió de estado. Vuelve a abrirlo e inténtalo de nuevo.");
-    await database.runAsync(
-      `INSERT INTO sync_queue (entity, entity_id, operation, payload, actor_id, created_at)
-       VALUES ('trabajos', ?, 'UPDATE', ?, ?, ?)`,
+    await enqueueSyncOperation(
+      database,
+      "trabajos",
       trabajoId,
-      JSON.stringify({ estado: nuevoEstado, motivo_cancelacion: motivo }),
+      "UPDATE",
+      { estado: nuevoEstado, motivo_cancelacion: motivo },
       actorId,
       now,
     );
@@ -437,13 +526,12 @@ export async function guardarEvidencia(
       now,
       ...workBindings(actorId, trabajoId, role),
     );
-    await database.runAsync(
-      `INSERT INTO sync_queue (entity, entity_id, operation, payload, actor_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+    await enqueueSyncOperation(
+      database,
       "evidencias",
       evidenciaId,
       "INSERT",
-      JSON.stringify({ trabajo_id: trabajoId, tipo, storage_path: storagePath }),
+      { trabajo_id: trabajoId, tipo, storage_path: storagePath },
       actorId,
       now,
     );
@@ -453,12 +541,13 @@ export async function guardarEvidencia(
 export async function getPendingSync(database: SQLiteDatabase, actorId: string, role: TrabajoListRole) {
   const rows = await database.getAllAsync<{
     id: number;
+    event_id: string;
     entity: "trabajos" | "evidencias";
     entity_id: string;
     operation: "UPDATE" | "INSERT";
     payload: string;
   }>(
-    `SELECT id, entity, entity_id, operation, payload
+    `SELECT id, event_id, entity, entity_id, operation, payload
      FROM sync_queue
      WHERE ${buildSyncQueueActorFilter(role)}
      ORDER BY created_at, id LIMIT 50`,
@@ -535,7 +624,7 @@ export async function processSyncQueue(database: SQLiteDatabase, actorId: string
       ) {
         const storagePath = await uploadEvidence(
           operation.payload.storage_path,
-          operation.payload.tipo as "FOTO_ANTES" | "FOTO_DESPUES",
+          operation.payload.tipo as "FOTO_ANTES" | "FOTO_DESPUES" | "AUDIO",
           operation.entity_id,
         );
         prepared.push({ ...operation, payload: { ...operation.payload, storage_path: storagePath } });
@@ -602,4 +691,16 @@ export async function processSyncQueue(database: SQLiteDatabase, actorId: string
     }
   });
   return results.length + reconciledCount;
+}
+
+// Refleja en SQLite una cancelación que el servidor ya aceptó. Si el trabajo
+// tiene cambios locales pendientes, no se toca: la sincronización lo reconcilia.
+export async function aplicarCancelacionRemota(database: SQLiteDatabase, trabajoId: string, motivo: string) {
+  await database.runAsync(
+    `UPDATE trabajos SET estado = 'CANCELADO', motivo_cancelacion = ?, updated_at = ?
+     WHERE id = ? AND sync NOT IN ('SOLO_LOCAL', 'EN_COLA', 'CONFLICTO')`,
+    motivo,
+    new Date().toISOString(),
+    trabajoId,
+  );
 }

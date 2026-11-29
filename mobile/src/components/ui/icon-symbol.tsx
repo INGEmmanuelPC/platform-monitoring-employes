@@ -18,7 +18,9 @@ const MAPPING = {
   'paperplane.fill': 'send',
   'chevron.left.forwardslash.chevron.right': 'code',
   'chevron.right': 'chevron-right',
+  'chevron.left': 'chevron-left',
   'line.3.horizontal': 'menu',
+  'wrench.and.screwdriver.fill': 'build',
 
   // Pestañas del técnico
   'list.bullet': 'assignment',
@@ -37,6 +39,7 @@ const MAPPING = {
   'mic.fill': 'mic',
   'signature': 'draw',
   'checkmark.circle.fill': 'check-circle',
+  tray: 'inventory-2',
   'circle': 'radio-button-unchecked',
 } as IconMapping;
 

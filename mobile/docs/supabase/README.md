@@ -14,6 +14,11 @@
 10. Ejecuta `007_storage_upsert_reintentos.sql` para permitir reintentos idempotentes de fotografías en la carpeta privada de cada técnico.
 11. Ejecuta `008_admin_ejecuta_trabajos.sql` si la cuenta administradora debe ejecutar trabajos desde Hoy. Esta migración conserva `tecnico_id`, permite al administrador leer y guardar evidencias bajo su sesión, y actualiza el RPC para aceptar las acciones de admin sin abrir el acceso del técnico a trabajos ajenos.
 
+12. Ejecuta `009_tokens_push.sql` para crear `push_tokens` (tokens de notificaciones push; solo el backend la lee y escribe).
+13. Ejecuta `010_eje_reporte.sql` para que el reporte avance sin IA (nota → borrador → aprobado → entregado). Agrega las columnas `reporte_texto`, `reporte_aprobado_por` y `reporte_aprobado_at` y los triggers que protegen el eje. Es re-ejecutable.
+14. Ejecuta `011_reglas_servidor.sql` para que el técnico no pueda cancelar ni cerrar trabajos y para exigir la foto «después» al completar. Crea dos triggers sobre `trabajos`. Es re-ejecutable y no toca datos.
+15. Ejecuta `012_audio_y_event_id.sql` para admitir audio en la sincronización y registrar los `event_id` procesados con una restricción `UNIQUE`. Es re-ejecutable; conserva las evidencias existentes.
+
 Las migraciones crean:
 
 - `profiles`: perfil ligado a `auth.users`.
@@ -30,6 +35,9 @@ de estado en la base; el backend nuevo requiere estas protecciones para `/sync`.
 La migración 008 es necesaria para que la nueva vista operativa de Hoy permita a
 un administrador ejecutar una orden y sincronizar sus evidencias sin cambiar el
 técnico históricamente asignado.
+La migración 012 debe estar aplicada antes de desplegar la API y la app nuevas:
+acepta archivos M4A en `AUDIO` y hace idempotentes los reintentos de la cola
+mediante una tabla de eventos con `event_id` único.
 
 Para confirmar que 008 quedó instalada en el proyecto conectado, ejecuta:
 
@@ -144,6 +152,30 @@ La política `evidencias_storage_update` debe existir para que las cargas con
 `upsert: true` puedan reintentar sobre la misma ruta. Debe restringir tanto
 `USING` como `WITH CHECK` al bucket `evidencias` y a la carpeta cuyo primer
 segmento coincide con `auth.uid()`.
+
+Para confirmar que 012 quedó aplicada, ejecuta:
+
+```sql
+select
+  exists (
+    select 1 from pg_constraint
+    where conrelid = to_regclass('public.sync_events')
+      and conname = 'sync_events_event_id_unique'
+      and contype = 'u'
+  ) as event_id_unico,
+  coalesce(
+    position('AUDIO' in pg_get_functiondef(to_regprocedure('public.sync_trabajos(jsonb)'))) > 0,
+    false
+  ) as rpc_admite_audio,
+  exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = 'sync_events'
+      and policyname = 'sync_events_insert_own' and cmd = 'INSERT'
+  ) as eventos_restringidos_al_usuario;
+```
+
+Las tres columnas deben devolver `true`. Ejecuta la consulta en el mismo
+proyecto Supabase al que apunta el backend.
 
 No se debe llamar `sync_trabajos` a mano con datos reales para probar el
 permiso: usa los fixtures controlados de `postman/README.md`. Esta auditoría no
