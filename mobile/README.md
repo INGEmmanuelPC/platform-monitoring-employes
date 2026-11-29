@@ -12,8 +12,8 @@ cuando la conectividad es intermitente.
 - SQLite local como fuente de lectura para el trabajo de campo.
 - Refresco de trabajos desde la API HTTP cuando hay conectividad.
 - Registro local de llegada con hora y cola de sincronizacion.
-- Captura local de evidencias fotográficas antes y después, con subida diferida.
-- Notas de servicio y captura de firmas como documentos SVG en SQLite.
+- Captura local de fotos y notas de voz, con subida diferida.
+- Notas de servicio y firmas SVG guardadas en SQLite.
 - Avisos push de asignación/cambios de estado, con navegación a Hoy o al detalle
   (requiere build nativo y configuración de Expo/Firebase/Supabase).
 - CRUD autenticado de técnicos, clientes y órdenes de trabajo.
@@ -27,6 +27,7 @@ cuando la conectividad es intermitente.
 - Expo Router
 - NativeWind v5 y Tailwind CSS v4
 - Supabase Auth y PostgreSQL
+- `expo-audio` y `expo-crypto`
 - `expo-sqlite`
 - `expo-secure-store`
 - `expo-image-picker`
@@ -251,8 +252,8 @@ demás rutas requieren `Authorization: Bearer <access_token>`.
 | Ruta | Operaciones implementadas |
 | --- | --- |
 | `/auth/logout` | `POST` para cerrar sesión en el cliente. |
-| `/sync` | `POST` para procesar hasta 50 operaciones locales de trabajos o evidencias mediante el RPC transaccional `sync_trabajos` (migración Supabase 006). |
-| `/evidencias/upload` | `POST` multipart para subir una imagen al bucket privado. |
+| `/sync` | `POST` para procesar hasta 50 operaciones locales de trabajos o evidencias mediante `sync_trabajos`; usa `event_id` para deduplicar reintentos (migración Supabase 012). |
+| `/evidencias/upload` | `POST` multipart para subir fotos o audio M4A al bucket privado. |
 | `/tecnicos` | `GET`, `POST`, `GET /:id`, `PATCH /:id`, `DELETE /:id` (baja lógica del perfil permitido por RLS). |
 | `/clientes` | `GET`, `POST`, `GET /:id`, `PATCH /:id`, `DELETE /:id`. |
 | `/ordenes` | `GET`, `POST`, `GET /:id`, `PATCH /:id`, `DELETE /:id`. |
@@ -268,7 +269,7 @@ reporte aprobado; cancelar requiere motivo.
 ```text
 Registro -> Confirmacion de correo -> Inicio de sesion
     -> Trabajo ASIGNADO -> Voy en camino -> Marcar llegada
-    -> Foto -> Nota -> Firma SVG -> Trabajo COMPLETADO
+    -> Fotos -> Nota de voz o nota escrita -> Firma SVG -> Trabajo COMPLETADO
 ```
 
 La llegada y las evidencias se guardan primero en SQLite. La firma SVG, el
@@ -279,16 +280,18 @@ no debe quedar bloqueado por una pérdida de conectividad.
 ## Sincronización
 
 SQLite es la fuente de lectura inmediata del técnico. Al marcar que va en
-camino o llegada, guardar una nota o evidencia, o finalizar un trabajo, la app
+camino o llegada, guardar una nota, foto, audio o firma, la app
 actualiza primero la base local y encola operaciones. Al enfocar las pantallas
 de trabajos y al usar el botón de sincronización, intenta enviar la cola a la
-API; las fotos locales se suben antes al bucket privado y luego se registra su
-ruta.
+API; las fotos y grabaciones locales se suben antes al bucket privado y luego se
+registran sus rutas.
 
 Un fallo de red no bloquea esas acciones locales ni oculta la copia leída de
 SQLite. La cola se envía por lotes atómicos y una respuesta de conflicto conserva
-las operaciones pendientes y marca el trabajo `CONFLICTO`. Las fotografías se
-suben con una ruta estable para que un reintento no cree otro objeto remoto.
+las operaciones pendientes y marca el trabajo `CONFLICTO`. Las fotos y
+grabaciones se suben con una ruta estable para que un reintento no cree otro
+objeto remoto. Cada operación conserva su `event_id` UUID entre reintentos; la
+migración 012 permite que el servidor deduplique esas operaciones.
 
 Además, la cola se reintenta automáticamente al iniciar sesión cuando el perfil
 está disponible, al recuperar la conexión, al volver la app a primer plano y
@@ -329,6 +332,8 @@ nativo. Antes de distribuirlo, confirma la URL HTTPS del backend y las
 credenciales FCM/EAS con las personas responsables de esos servicios. El código
 y las pruebas unitarias no demuestran entrega real: siguen pendientes pruebas
 en primer plano, segundo plano y apertura en frío en un teléfono configurado.
+También sigue pendiente probar el modo avión y la recuperación de conexión en
+un dispositivo físico, y aplicar la migración 012 en Supabase.
 
 ## Validación y pruebas
 
@@ -404,6 +409,7 @@ un dispositivo real haya sido verificada:
 - Lectura de trabajos desde SQLite y backend.
 - Registro local de llegada.
 - Captura local de fotos.
+- Grabación local de audio y sincronización diferida.
 - CRUD de clientes, órdenes y técnicos desde la app, con formularios
   consistentes (`react-hook-form` + `Field`/`Select`) y `PATCH` que solo
   envía los campos que el usuario cambió (`formState.dirtyFields`).
@@ -415,16 +421,21 @@ un dispositivo real haya sido verificada:
   `useRegister`, `useEntityForm`, `useEntityList`, `useEntityDelete`,
   `useSyncQueue` y los hooks del flujo de trabajo de servicio.
 - Subida diferida de evidencias mediante Storage.
+- Cada operación local conserva un `event_id` UUID entre reintentos; la
+  deduplicación del servidor requiere aplicar la migración 012.
 - Identidad de marca (nombre "Cuadrilla", eslogan, logo con transparencia
   real, tipografía Archivo/IBM Plex Sans) aplicada en login, registro, splash
   screen e ícono monocromático de Android. Detalle en `ESTILOS.md` y
   `docs/adr/0005-identidad-marca-tipografia.md`.
 
-Pendiente de implementación o validación manual:
+Pendiente de validación manual o configuración:
 
-- Grabación de audio real; hoy el paso de dictado guarda una nota escrita.
 - Rastreo GPS: existe consentimiento de ubicación, pero no el seguimiento ni la
   persistencia de recorridos.
+- Aplicar y verificar la migración 012 (audio y deduplicación por `event_id`).
+- Probar en un teléfono la grabación, carga y reintento de audio.
+- Confirmar projectId, variables y credenciales del entorno EAS `preview` antes
+  de compilar el APK.
 - Validación manual de la captura de firma SVG en dispositivo y de su envío al
   backend.
 - Pruebas de integración de rutas HTTP y validación de políticas RLS en un

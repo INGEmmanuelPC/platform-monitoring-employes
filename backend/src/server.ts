@@ -180,7 +180,7 @@ app.put("/auth/token-push", async (request, response, next) => {
 app.post("/evidencias/upload", upload.single("file"), async (request, response, next) => {
   try {
     if (!request.file) {
-      response.status(400).json({ error: "No se recibió ninguna imagen." });
+      response.status(400).json({ error: "No se recibió ninguna evidencia." });
       return;
     }
     const requestedType = request.header("x-evidence-type");
@@ -189,16 +189,24 @@ app.post("/evidencias/upload", upload.single("file"), async (request, response, 
       response.status(400).json({ error: "La evidencia no tiene un identificador válido." });
       return;
     }
-    if (requestedType !== "FOTO_ANTES" && requestedType !== "FOTO_DESPUES") {
-      response.status(400).json({ error: "El tipo de fotografía no es válido." });
+    if (requestedType !== "FOTO_ANTES" && requestedType !== "FOTO_DESPUES" && requestedType !== "AUDIO") {
+      response.status(400).json({ error: "El tipo de evidencia no es válido." });
+      return;
+    }
+    if (requestedType === "AUDIO" && request.file.mimetype !== "audio/mp4") {
+      response.status(400).json({ error: "La nota de voz debe tener formato M4A." });
       return;
     }
     const type = requestedType;
     // La ruta estable hace idempotentes los reintentos de una carga offline.
-    const path = `${response.locals.user.id}/${evidenceId}-${type}.jpg`;
+    const extension = type === "AUDIO" ? "m4a" : "jpg";
+    const path = `${response.locals.user.id}/${evidenceId}-${type}.${extension}`;
     const { error } = await response.locals.supabase.storage
       .from("evidencias")
-      .upload(path, request.file.buffer, { contentType: request.file.mimetype, upsert: true });
+      .upload(path, request.file.buffer, {
+        contentType: type === "AUDIO" ? "audio/mp4" : request.file.mimetype,
+        upsert: true,
+      });
     if (error) throw error;
     response.status(201).json({ path });
   } catch (error) { next(error); }
@@ -241,8 +249,20 @@ app.post("/sync", async (request, response, next) => {
       }
       throw error;
     }
+    const duplicateIds = new Set<number>();
+    if (data && typeof data === "object" && "results" in data && Array.isArray(data.results)) {
+      for (const result of data.results) {
+        if (
+          result && typeof result === "object" &&
+          "id" in result && typeof result.id === "number" &&
+          "duplicate" in result && result.duplicate === true
+        ) {
+          duplicateIds.add(result.id);
+        }
+      }
+    }
     for (const op of operations) {
-      if (op.entity !== "trabajos") continue;
+      if (op.entity !== "trabajos" || duplicateIds.has(op.id)) continue;
       const previo = antes.get(op.entity_id);
       if (!previo) continue;
       await avisarCambioDeEstado({

@@ -37,6 +37,7 @@ export function deleteEntity(entity: EntityName, id: string) {
 
 export type SyncOperation = {
   id: number;
+  event_id: string;
   entity: "trabajos" | "evidencias";
   entity_id: string;
   operation: "UPDATE" | "INSERT";
@@ -44,16 +45,21 @@ export type SyncOperation = {
 };
 
 export function syncOperations(operations: SyncOperation[]) {
-  return apiRequest<{ results: { id: number; synced: boolean }[] }>("/sync", {
+  return apiRequest<{ results: { id: number; synced: boolean; duplicate?: boolean }[] }>("/sync", {
     method: "POST",
     body: JSON.stringify(operations),
   });
 }
 
-export async function uploadEvidence(uri: string, type: "FOTO_ANTES" | "FOTO_DESPUES", evidenceId: string) {
+export async function uploadEvidence(uri: string, type: "FOTO_ANTES" | "FOTO_DESPUES" | "AUDIO", evidenceId: string) {
   const { data } = await supabase.auth.getSession();
   const form = new FormData();
-  form.append("file", { uri, name: "evidencia.jpg", type: "image/jpeg" } as unknown as Blob);
+  const isAudio = type === "AUDIO";
+  form.append("file", {
+    uri,
+    name: isAudio ? "nota-voz.m4a" : "evidencia.jpg",
+    type: isAudio ? "audio/mp4" : "image/jpeg",
+  } as unknown as Blob);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30_000);
   let response: Response;

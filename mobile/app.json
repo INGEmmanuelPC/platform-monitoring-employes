@@ -41,6 +41,12 @@
       "expo-secure-store",
       "expo-background-task",
       [
+        "expo-audio",
+        {
+          "microphonePermission": "Permite que Cuadrilla use el micrófono para grabar notas de voz."
+        }
+      ],
+      [
         "expo-notifications",
         {
           "icon": "./assets/images/notification-icon.png",
@@ -52,12 +58,12 @@
       "typedRoutes": true,
       "reactCompiler": true
     },
+    "owner": "icxrvajals-team",
     "extra": {
       "router": {},
       "eas": {
         "projectId": "44072c9d-02b0-4991-b8ec-a77e290e064a"
       }
-    },
-    "owner": "icxrvajals-team"
+    }
   }
 }

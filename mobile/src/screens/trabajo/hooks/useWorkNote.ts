@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { useSQLiteContext } from "expo-sqlite";
 
-import { guardarNota } from "@/src/data/trabajos";
+import { guardarAudio, guardarNota } from "@/src/data/trabajos";
 import { useAuth } from "@/src/session/AuthProvider";
 
 export function useWorkNote() {
@@ -29,5 +29,20 @@ export function useWorkNote() {
     }
   };
 
-  return { error, note, saveNote, setNote };
+  const saveAudio = async (uri: string) => {
+    if (!id || !session?.user.id) {
+      setError("No se encontró la sesión para guardar la nota de voz.");
+      return;
+    }
+
+    setError(null);
+    try {
+      await guardarAudio(database, id, uri, session.user.id, profile?.role ?? "tecnico");
+      router.replace({ pathname: "/trabajo/[id]/firma", params: { id } });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudo guardar la nota de voz en el dispositivo.");
+    }
+  };
+
+  return { error, note, saveAudio, saveNote, setNote };
 }

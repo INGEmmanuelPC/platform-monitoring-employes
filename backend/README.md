@@ -48,8 +48,8 @@ Las rutas públicas son `GET /health`, `POST /auth/register` y
 | --- | --- |
 | `/auth/logout` | `POST`. |
 | `/auth/token-push` | `PUT` para registrar o borrar el token push de la cuenta autenticada. Requiere la migración `009_tokens_push.sql`. |
-| `/sync` | `POST` de operaciones locales de `trabajos` y `evidencias`. |
-| `/evidencias/upload` | `POST` multipart de imágenes; límite de 8 MB. |
+| `/sync` | `POST` de operaciones locales de `trabajos` y `evidencias`; `event_id` permite reintentos idempotentes cuando está aplicada la migración 012. |
+| `/evidencias/upload` | `POST` multipart de imágenes y notas de voz M4A (`audio/mp4`); límite de 8 MB. |
 | `/tecnicos` | Listar, crear, consultar, actualizar y desactivar. |
 | `/clientes` | CRUD autenticado. |
 | `/ordenes` | CRUD autenticado sobre la tabla `trabajos`. |
